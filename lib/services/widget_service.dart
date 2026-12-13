@@ -144,11 +144,9 @@ class WidgetService {
     try {
       await _ensureAppGroup();
       LocationPermission permission = await Geolocator.checkPermission();
-      if (permission == LocationPermission.denied) {
-        permission = await Geolocator.requestPermission();
-      }
-      if (permission == LocationPermission.deniedForever ||
-          permission == LocationPermission.denied) {
+      // 이미 거부된 경우 권한 요청하지 않음 (앱 시작 시 블로킹 방지)
+      if (permission == LocationPermission.denied ||
+          permission == LocationPermission.deniedForever) {
         return; // 위젯에서 서울 기본값 사용
       }
       final position = await Geolocator.getCurrentPosition(

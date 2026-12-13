@@ -63,17 +63,23 @@ class _MyAppState extends State<MyApp> {
   @override
   void initState() {
     super.initState();
-    _initServices();
+    // 첫 프레임 렌더링 후 초기화 → 시작 시 프레임 드랍/깜박임 방지
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initServices();
+    });
   }
 
   Future<void> _initServices() async {
     try {
       await WidgetService.processPendingToggles();
       await WidgetService.saveLastAppOpen();
-      await WidgetService.updateWidget();
-      await WidgetService.syncWidget();
       await NotificationService.init();
-      await NotificationService.refreshDailyNotifications();
+      // 무거운 작업은 병렬로 실행
+      await Future.wait([
+        WidgetService.updateWidget(),
+        WidgetService.syncWidget(),
+        NotificationService.refreshDailyNotifications(),
+      ]);
     } catch (e) {
       debugPrint('initServices error: $e');
     }
