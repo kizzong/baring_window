@@ -3,21 +3,26 @@ import UIKit
 import UserNotifications
 import AVFoundation
 import EventKit
-import WidgetKit
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
-    GeneratedPluginRegistrant.register(with: self)
-
     UNUserNotificationCenter.current().delegate = self
 
+    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
+  }
+
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
     // MethodChannel 설정
-    let controller = window?.rootViewController as! FlutterViewController
-    let channel = FlutterMethodChannel(name: "com.baring/settings", binaryMessenger: controller.binaryMessenger)
+    let channel = FlutterMethodChannel(
+      name: "com.baring/settings",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger()
+    )
 
     channel.setMethodCallHandler { [weak self] (call, result) in
       switch call.method {
@@ -58,15 +63,6 @@ import WidgetKit
       default:
         result(FlutterMethodNotImplemented)
       }
-    }
-
-    return super.application(application, didFinishLaunchingWithOptions: launchOptions)
-  }
-
-  override func applicationDidBecomeActive(_ application: UIApplication) {
-    super.applicationDidBecomeActive(application)
-    if #available(iOS 14.0, *) {
-      WidgetCenter.shared.reloadAllTimelines()
     }
   }
 }
