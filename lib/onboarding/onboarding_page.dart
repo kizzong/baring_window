@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:baring_windows/main.dart';
 import 'package:baring_windows/services/notification_service.dart';
+import 'package:baring_windows/services/widget_service.dart';
 import 'package:baring_windows/onboarding/on_boarding1.dart';
 import 'package:baring_windows/onboarding/on_boarding2.dart';
 import 'package:baring_windows/onboarding/on_boarding3.dart';
@@ -124,8 +125,10 @@ class _OnboardingPageState extends State<OnboardingPage> {
                   _currentPage = index;
                 });
                 if (index == 5) {
-                  Future.delayed(const Duration(seconds: 1), () {
-                    NotificationService.requestPermission();
+                  Future.delayed(const Duration(seconds: 1), () async {
+                    // 권한 팝업이 겹치지 않도록 순서대로 요청
+                    await NotificationService.requestPermission();
+                    await WidgetService.requestLocationPermission();
                   });
                 }
               },

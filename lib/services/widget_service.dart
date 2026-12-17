@@ -140,6 +140,23 @@ class WidgetService {
     }
   }
 
+  /// 위젯 날씨용 위치 권한 요청 (온보딩에서 호출)
+  /// 현재 위치 날씨는 iOS 위젯에서만 사용하므로 Android에서는 요청하지 않음
+  static Future<void> requestLocationPermission() async {
+    if (!Platform.isIOS) return;
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission != LocationPermission.denied) return;
+      permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.whileInUse ||
+          permission == LocationPermission.always) {
+        await updateWidget();
+      }
+    } catch (e) {
+      debugPrint('위치 권한 요청 오류: $e');
+    }
+  }
+
   static Future<void> _saveLocationForWidget() async {
     try {
       await _ensureAppGroup();
