@@ -16,8 +16,10 @@ class SmallHomeWidgetProvider : HomeWidgetProvider() {
     ) {
         appWidgetIds.forEach { widgetId ->
             val views = RemoteViews(context.packageName, R.layout.small_widget_layout).apply {
+                val goal = WidgetData.goals(widgetData).firstOrNull()
+
                 // 색상 프리셋 배경
-                val selectedPreset = widgetData.getInt("selected_preset", 0)
+                val selectedPreset = goal?.preset ?: 0
                 val backgroundResId = when (selectedPreset) {
                     0 -> R.drawable.widget_background_0
                     1 -> R.drawable.widget_background_1
@@ -34,29 +36,15 @@ class SmallHomeWidgetProvider : HomeWidgetProvider() {
 
                 setInt(R.id.small_widget_container, "setBackgroundResource", backgroundResId)
 
-                // 제목
-                val titleText = widgetData.getString("title_text", "목표 설정") ?: "목표 설정"
-                setTextViewText(R.id.small_title_text, titleText)
-
-                // D-Day
-                val ddayText = widgetData.getString("dday_text", "D-0") ?: "D-0"
-                setTextViewText(R.id.small_dday_text, ddayText)
-
-                // 퍼센트
-                val percentText = widgetData.getString("percent_text", "0%") ?: "0%"
-                setTextViewText(R.id.small_percent_text, percentText)
-
-                // 프로그레스 바
-                val progress = widgetData.getInt("progress", 0)
-                setProgressBar(R.id.small_progress_bar, 100, progress, false)
-
-                // 마감일
-                val targetDate = widgetData.getString("target_date", "2024/12/31") ?: "2024/12/31"
-                setTextViewText(R.id.small_target_date_text, targetDate)
+                setTextViewText(R.id.small_title_text, goal?.title ?: WidgetData.EMPTY_GOAL_TITLE)
+                setTextViewText(R.id.small_dday_text, goal?.dday ?: "")
+                val percent = goal?.percent ?: 0
+                setTextViewText(R.id.small_percent_text, "$percent%")
+                setProgressBar(R.id.small_progress_bar, 100, percent, false)
+                setTextViewText(R.id.small_target_date_text, goal?.targetDate ?: "")
 
                 // 캐릭터 표정 (3일 미접속 시 실망 표정)
-                val widgetFace = widgetData.getString("widget_face", "cheering2_face") ?: "cheering2_face"
-                val faceResId = if (widgetFace == "disappointed_face") {
+                val faceResId = if (WidgetData.isDisappointed(widgetData)) {
                     R.drawable.disappointed_face
                 } else {
                     R.drawable.cheering2_face

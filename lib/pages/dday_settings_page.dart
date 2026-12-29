@@ -1,8 +1,12 @@
-import 'package:baring_windows/services/widget_service.dart';
+import 'package:baring_windows/theme/app_tokens.dart';
+import 'package:baring_windows/services/goal_store.dart';
+import 'package:baring_windows/services/planner_store.dart';
+import 'package:baring_windows/widgets/app_snackbar.dart';
 import 'package:baring_windows/theme/app_colors.dart';
 import 'package:flutter/material.dart';
-import 'package:hive/hive.dart';
-import '../services/notification_service.dart';
+
+/// 삭제한 목표. 홈에서 되돌리기를 보여줄 때 쓴다.
+typedef DeletedGoal = ({int index, Goal goal});
 
 class DDaySettingsPage extends StatefulWidget {
   final int? editingIndex; // null = 새 목표 추가
@@ -13,30 +17,16 @@ class DDaySettingsPage extends StatefulWidget {
 }
 
 class _DDaySettingsPageState extends State<DDaySettingsPage> {
-  Box baringBox = Hive.box("baring");
-
   final _titleController = TextEditingController();
-  String title = '';
+  String? _titleError;
 
-  DateTime startDate = DateTime.now();
-  DateTime targetDate = DateTime.now();
+  DateTime startDate = PlannerStore.today;
+  DateTime targetDate = PlannerStore.today.add(const Duration(days: 30));
 
   int selectedPreset = 0;
 
   bool milestoneNotificationEnabled = false;
 
-  final presets = const [
-    _Preset('(기본)하늘', [Color(0xFF2D86FF), Color(0xFF1B5CFF)]),
-    _Preset('Deep Sea', [Color(0xFF0E2A68), Color(0xFF245BFF)]),
-    _Preset('빨강', [Color(0xFFFF512F), Color(0xFFDD2476)]),
-    _Preset('핑크', [Color(0xFFFF7EB3), Color(0xFFFF758C)]),
-    _Preset('Aurora', [Color(0xFF8A2BE2), Color(0xFFFF3D8D)]),
-    _Preset('Sunset', [Color(0xFFFF8A00), Color(0xFFFF3D5A)]),
-    _Preset('오렌지', [Color(0xFFFF9A5A), Color(0xFFFF5E62)]),
-    _Preset('초록', [Color(0xFF34D399), Color(0xFF059669)]),
-    _Preset('검정', [Color(0xFF2C2F4A), Color(0xFF1A1C2C)]),
-    _Preset('Midnight', [Color(0xFF1B2430), Color(0xFF0F141B)]),
-  ];
   @override
   void initState() {
     super.initState();
@@ -48,15 +38,12 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
     final idx = widget.editingIndex;
     if (idx == null) return; // 새 목표: 기본값 유지
 
-    final rawCards = baringBox.get("eventCards");
-    if (rawCards == null) return;
-    final cards = (rawCards as List).map((e) => Map<String, dynamic>.from(e)).toList();
+    final cards = GoalStore.all();
     if (idx >= cards.length) return;
 
     final eventData = cards[idx];
     setState(() {
       _titleController.text = eventData["title"] ?? "";
-      title = eventData["title"] ?? "";
       startDate = DateTime.parse(eventData["startDate"]);
       targetDate = DateTime.parse(eventData["targetDate"]);
       final preset = eventData["selectedPreset"] ?? 0;
@@ -67,45 +54,42 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
     });
   }
 
-  void _deleteCard() async {
-    final rawCards = baringBox.get("eventCards");
-    if (rawCards == null) return;
-    final cards = (rawCards as List).map((e) => Map<String, dynamic>.from(e)).toList();
-    final idx = widget.editingIndex!;
-    if (idx >= cards.length) return;
-
-    // 알림 취소
-    await NotificationService.cancelDDayMilestoneNotifications(idx);
-
-    cards.removeAt(idx);
-
-    // 삭제 후 인덱스가 변경된 카드들의 알림 재스케줄
-    for (int i = idx; i < cards.length; i++) {
-      final card = cards[i];
-      final enabled = card["milestoneNotificationEnabled"] ?? false;
-      if (enabled) {
-        await NotificationService.rescheduleDDayMilestoneNotifications(
-          cardIndex: i,
-          title: card["title"] ?? "",
-          targetDate: DateTime.parse(card["targetDate"]),
-          hour: 9,
-          minute: 0,
-        );
-      }
-    }
-
-    await baringBox.put("eventCards", cards);
-
-    // 먼저 화면 닫기
-    if (mounted) {
-      Navigator.pop(context);
-    }
-
-    // 백그라운드로 위젯 업데이트
-    try {
-      await WidgetService.updateWidget();
-    } catch (_) {}
+  /// 홈으로 돌아가면 되돌리기가 나온다.
+  Future<void> _deleteCard() async {
+    final index = widget.editingIndex!;
+    final navigator = Navigator.of(context);
+    final goal = await GoalStore.removeAt(index);
+    if (!mounted) return;
+    navigator.pop<DeletedGoal>(
+      goal == null ? null : (index: index, goal: goal),
+    );
   }
+
+  Future<void> _save() async {
+    final name = _titleController.text.trim();
+    if (name.isEmpty) {
+      setState(() => _titleError = '목표 이름을 입력해 주세요');
+      return;
+    }
+    if (_dateOrderWrong) {
+      showAppSnackBar(context, '목표일은 시작일과 같거나 뒤여야 해요', isError: true);
+      return;
+    }
+    final navigator = Navigator.of(context);
+    await GoalStore.save({
+      "title": name,
+      "startDate": startDate.toIso8601String(),
+      "targetDate": targetDate.toIso8601String(),
+      "selectedPreset": selectedPreset,
+      "milestoneNotificationEnabled": milestoneNotificationEnabled,
+      "milestoneNotificationHour": 9,
+      "milestoneNotificationMinute": 0,
+    }, index: widget.editingIndex);
+    if (mounted) navigator.pop();
+  }
+
+  bool get _dateOrderWrong => PlannerStore.dateOnly(targetDate)
+      .isBefore(PlannerStore.dateOnly(startDate));
 
   @override
   void dispose() {
@@ -116,11 +100,14 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
   Future<void> _pickDate({required bool isStart}) async {
     final c = context.colors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final initial = isStart ? startDate : targetDate;
+    // 목표일은 시작일보다 앞선 날짜를 고를 수 없다.
+    final first = isStart ? DateTime(2000) : PlannerStore.dateOnly(startDate);
+    final current = isStart ? startDate : targetDate;
+    final initial = current.isBefore(first) ? first : current;
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
-      firstDate: DateTime(2000),
+      firstDate: first,
       lastDate: DateTime(2100),
       locale: const Locale('ko', 'KR'),
       builder: (context, child) {
@@ -140,47 +127,10 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
     setState(() {
       if (isStart) {
         startDate = picked;
+        if (_dateOrderWrong) targetDate = picked;
       } else {
         targetDate = picked;
       }
-    });
-  }
-
-  int daysRemaining() {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final end = DateTime(targetDate.year, targetDate.month, targetDate.day);
-    return end.difference(today).inDays;
-  }
-
-  double progressValue() {
-    final start = DateTime(startDate.year, startDate.month, startDate.day);
-    final end = DateTime(targetDate.year, targetDate.month, targetDate.day);
-
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-
-    final totalDays = end.difference(start).inDays;
-    if (totalDays <= 0) return 1.0;
-
-    final passedDays = today.difference(start).inDays;
-    final progress = passedDays / totalDays;
-
-    return progress.clamp(0.0, 1.0);
-  }
-
-  int progressPercent() {
-    return (progressValue() * 100).round();
-  }
-
-  void _resetToDefault() {
-    setState(() {
-      _titleController.clear();
-      title = '';
-      startDate = DateTime.now();
-      targetDate = DateTime.now();
-      selectedPreset = 0;
-      milestoneNotificationEnabled = false;
     });
   }
 
@@ -192,7 +142,7 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
         return Dialog(
           backgroundColor: c.scaffoldBg,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(AppRadius.xl),
           ),
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -209,7 +159,7 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
                   'D-day 알림',
                   style: TextStyle(
                     color: c.textPrimary,
-                    fontSize: 22,
+                    fontSize: AppFont.title,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -218,7 +168,7 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
                   '특정 D-day마다 알림을 받습니다',
                   style: TextStyle(
                     color: c.textPrimary,
-                    fontSize: 15,
+                    fontSize: AppFont.body,
                     fontWeight: FontWeight.w600,
                   ),
                   textAlign: TextAlign.center,
@@ -228,7 +178,7 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: c.primary.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
                     border: Border.all(
                       color: c.primary.withOpacity(0.3),
                     ),
@@ -237,7 +187,7 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
                     '"시험까지 10일 남았습니다!"',
                     style: TextStyle(
                       color: c.primary,
-                      fontSize: 15,
+                      fontSize: AppFont.body,
                       fontWeight: FontWeight.w700,
                     ),
                     textAlign: TextAlign.center,
@@ -252,14 +202,14 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
                       backgroundColor: c.primary,
                       padding: const EdgeInsets.symmetric(vertical: 14),
                       shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
                       ),
                     ),
                     child: Text(
                       '확인',
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 16,
+                        fontSize: AppFont.body,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -295,76 +245,21 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
         ),
 
         title: Text(
-          'D-Day 설정',
+          widget.editingIndex == null ? '목표 추가' : '목표 수정',
           style: TextStyle(
             color: c.textPrimary,
-            fontSize: 18,
+            fontSize: AppFont.title,
             fontWeight: FontWeight.w700,
           ),
         ),
         actions: [
           TextButton(
-            onPressed: () async {
-              final newCard = {
-                "title": _titleController.text,
-                "startDate": startDate.toIso8601String(),
-                "targetDate": targetDate.toIso8601String(),
-                "selectedPreset": selectedPreset,
-                "milestoneNotificationEnabled": milestoneNotificationEnabled,
-                "milestoneNotificationHour": 9,
-                "milestoneNotificationMinute": 0,
-              };
-              final rawCards = baringBox.get("eventCards");
-              final cards = rawCards != null
-                  ? (rawCards as List).map((e) => Map<String, dynamic>.from(e)).toList()
-                  : <Map<String, dynamic>>[];
-              final idx = widget.editingIndex;
-
-              if (idx != null && idx < cards.length) {
-                // 수정 모드: 재스케줄
-                cards[idx] = newCard;
-                if (milestoneNotificationEnabled) {
-                  await NotificationService.rescheduleDDayMilestoneNotifications(
-                    cardIndex: idx,
-                    title: _titleController.text,
-                    targetDate: targetDate,
-                    hour: 9,
-                    minute: 0,
-                  );
-                } else {
-                  await NotificationService.cancelDDayMilestoneNotifications(idx);
-                }
-              } else {
-                // 신규 모드: 스케줄
-                final newIndex = cards.length;
-                cards.add(newCard);
-                if (milestoneNotificationEnabled) {
-                  await NotificationService.scheduleDDayMilestoneNotifications(
-                    cardIndex: newIndex,
-                    title: _titleController.text,
-                    targetDate: targetDate,
-                    hour: 9,
-                    minute: 0,
-                  );
-                }
-              }
-              await baringBox.put("eventCards", cards);
-
-              // 먼저 화면 닫기
-              if (mounted) {
-                Navigator.pop(context);
-              }
-
-              // 백그라운드로 위젯 업데이트
-              try {
-                await WidgetService.updateWidget();
-              } catch (_) {}
-            },
+            onPressed: _save,
             child: Text(
-              "완료",
+              "저장",
               style: TextStyle(
                 color: c.primary,
-                fontSize: 16,
+                fontSize: AppFont.body,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -384,7 +279,7 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
                 const SizedBox(height: 18),
 
                 // Event Details
-                _SectionTitle(icon: Icons.calendar_today_rounded, title: '이벤트'),
+                _SectionTitle(icon: Icons.calendar_today_rounded, title: '목표'),
 
                 const SizedBox(height: 12),
                 _GlassCard(
@@ -392,26 +287,27 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const _Label('이벤트'),
+                      const _Label('목표 이름'),
                       const SizedBox(height: 8),
                       _InputBox(
                         child: TextField(
                           controller: _titleController,
                           maxLength: 30,
-                          onEditingComplete: () {
-                            setState(() {
-                              title = _titleController.text;
-                            });
-                          },
+                          onChanged: (_) => setState(() => _titleError = null),
+                          onTapOutside: (_) =>
+                              FocusScope.of(context).unfocus(),
                           style: TextStyle(
                             color: c.textPrimary,
-                            fontSize: 16,
+                            fontSize: AppFont.body,
                           ),
-                          decoration: const InputDecoration(
-                            hintText: '이벤트 제목을 입력하세요',
+                          decoration: InputDecoration(
+                            hintText: '예: 자격증 합격',
+                            hintStyle: TextStyle(color: c.subtle),
+                            counterStyle: TextStyle(color: c.subtle),
+                            errorText: _titleError,
+                            errorStyle: TextStyle(color: c.danger),
                             border: InputBorder.none,
                             isDense: true,
-                            // counterText: '',
                           ),
                         ),
                       ),
@@ -429,14 +325,20 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
                                   onTap: () => _pickDate(isStart: true),
                                   child: Row(
                                     children: [
-                                      Text(
+                                      Expanded(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
                                         fmtDate(startDate),
                                         style: TextStyle(
                                           color: c.textPrimary,
-                                          fontSize: 16,
+                                          fontSize: AppFont.body,
+                                        ),
+                                          ),
                                         ),
                                       ),
-                                      const Spacer(),
+                                      const SizedBox(width: 4),
                                       Icon(
                                         Icons.calendar_month_rounded,
                                         color: c.subtle,
@@ -459,14 +361,20 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
                                   onTap: () => _pickDate(isStart: false),
                                   child: Row(
                                     children: [
-                                      Text(
+                                      Expanded(
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          alignment: Alignment.centerLeft,
+                                          child: Text(
                                         fmtDate(targetDate),
                                         style: TextStyle(
                                           color: c.textPrimary,
-                                          fontSize: 16,
+                                          fontSize: AppFont.body,
+                                        ),
+                                          ),
                                         ),
                                       ),
-                                      const Spacer(),
+                                      const SizedBox(width: 4),
                                       Icon(
                                         Icons.calendar_month_rounded,
                                         color: c.subtle,
@@ -491,7 +399,7 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
                               'D-day 알림',
                               style: TextStyle(
                                 color: c.textPrimary,
-                                fontSize: 16,
+                                fontSize: AppFont.body,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -533,13 +441,13 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
                       decoration: BoxDecoration(
                         color: c.textPrimary.withOpacity(0.05),
                         // color: colo,
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(AppRadius.md),
                       ),
                       child: Text(
-                        'Primium',
+                        'Premium',
                         style: TextStyle(
                           color: c.primary,
-                          fontSize: 14,
+                          fontSize: AppFont.label,
                           fontWeight: FontWeight.w600,
                           letterSpacing: 0.2,
                         ),
@@ -554,10 +462,7 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
                   title: _titleController.text,
                   startDate: startDate,
                   targetDate: targetDate,
-                  days: daysRemaining(),
                   gradient: selected,
-                  progress: progressValue(),
-                  percent: progressPercent(),
                 ),
                 const SizedBox(height: 18),
                 const _Label('색상 선택'),
@@ -584,9 +489,8 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
                 const SizedBox(height: 22),
 
                 // Delete button
-                widget.editingIndex != null
-                    ? _DangerButton(text: '목표 삭제', onTap: _deleteCard)
-                    : _DangerButton(text: '다시 작성', onTap: _resetToDefault),
+                if (widget.editingIndex != null)
+                  _DangerButton(text: '목표 삭제', onTap: _deleteCard),
               ],
             ),
           ),
@@ -597,7 +501,7 @@ class _DDaySettingsPageState extends State<DDaySettingsPage> {
 }
 
 final presets = const [
-  _Preset('(기본)하늘', [Color(0xFF2D86FF), Color(0xFF1B5CFF)]),
+  _Preset('하늘', [Color(0xFF2D86FF), Color(0xFF1B5CFF)]),
   _Preset('Deep Sea', [Color(0xFF0E2A68), Color(0xFF245BFF)]),
   _Preset('빨강', [Color(0xFFFF512F), Color(0xFFDD2476)]),
   _Preset('핑크', [Color(0xFFFF7EB3), Color(0xFFFF758C)]),
@@ -637,7 +541,7 @@ class _SectionTitle extends StatelessWidget {
           title,
           style: TextStyle(
             color: c.textPrimary,
-            fontSize: 22,
+            fontSize: AppFont.title,
             fontWeight: FontWeight.w800,
           ),
         ),
@@ -657,7 +561,7 @@ class _Label extends StatelessWidget {
       text,
       style: TextStyle(
         color: c.subtle,
-        fontSize: 12,
+        fontSize: AppFont.caption,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.8,
       ),
@@ -677,11 +581,11 @@ class _GlassCard extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: c.cardBg.withOpacity(0.92),
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
         border: Border.all(color: c.borderColor),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 28,
             offset: const Offset(0, 18),
           ),
@@ -703,12 +607,12 @@ class _InputBox extends StatelessWidget {
     final c = context.colors;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(AppRadius.lg),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
           color: c.inputBg,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
           border: Border.all(color: c.borderColor),
         ),
         child: child,
@@ -736,14 +640,14 @@ class _PresetTile extends StatelessWidget {
     final c = context.colors;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(AppRadius.lg),
       child: Column(
         children: [
           Container(
             width: 62,
             height: 62,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(AppRadius.lg),
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
@@ -755,7 +659,7 @@ class _PresetTile extends StatelessWidget {
               ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.35),
+                  color: Colors.black.withValues(alpha: 0.12),
                   blurRadius: 18,
                   offset: const Offset(0, 10),
                 ),
@@ -772,7 +676,7 @@ class _PresetTile extends StatelessWidget {
             name,
             style: TextStyle(
               color: selected ? c.primary : c.subtle,
-              fontSize: 12,
+              fontSize: AppFont.caption,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -793,24 +697,24 @@ class _DangerButton extends StatelessWidget {
     final c = context.colors;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(AppRadius.lg),
       child: Container(
         height: 58,
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
           color: c.inputBg,
-          border: Border.all(color: const Color(0xFF7A1F26), width: 1.2),
+          border: Border.all(color: c.danger.withValues(alpha: 0.5)),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.delete_outline_rounded, color: Color(0xFFFF4D4D)),
+            Icon(Icons.delete_outline_rounded, color: c.danger),
             SizedBox(width: 10),
             Text(
               text,
               style: TextStyle(
-                color: Color(0xFFFF4D4D),
-                fontSize: 16,
+                color: c.danger,
+                fontSize: AppFont.body,
                 fontWeight: FontWeight.w800,
               ),
             ),
@@ -826,10 +730,7 @@ class EventCard extends StatefulWidget {
   final String title; // "전기기사"
   final DateTime startDate; // "2024-02-03"
   final DateTime targetDate; // "2024-12-25"
-  final int days; // 325
   final List<Color> gradient; // [Color(0xFF667EEA), Color(0xFF64B6FF)]  / 색상 선택
-  final double progress; // 0.7 // 칸 채우는 ㅇ
-  final int percent; // 70
   final VoidCallback? onMoreTap;
 
   const EventCard({
@@ -837,10 +738,7 @@ class EventCard extends StatefulWidget {
     required this.title,
     required this.startDate,
     required this.targetDate,
-    required this.days,
     required this.gradient,
-    required this.progress,
-    required this.percent,
     this.onMoreTap,
   });
 
@@ -917,7 +815,7 @@ class _EventCardState extends State<EventCard>
       child: Container(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(AppRadius.xl),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -925,7 +823,7 @@ class _EventCardState extends State<EventCard>
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.35),
+            color: Colors.black.withValues(alpha: 0.12),
             blurRadius: 18,
             offset: const Offset(0, 12),
           ),
@@ -941,13 +839,13 @@ class _EventCardState extends State<EventCard>
             children: [
               Expanded(
                 child: Text(
-                  widget.title.isEmpty ? '이벤트' : widget.title,
+                  widget.title.isEmpty ? '목표' : widget.title,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 24,
+                    fontSize: AppFont.title,
                     fontWeight: FontWeight.w900,
                   ),
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -956,7 +854,7 @@ class _EventCardState extends State<EventCard>
                 dDayText(widget.targetDate),
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 40,
+                  fontSize: AppFont.hero,
                   fontWeight: FontWeight.w900,
                 ),
               ),
@@ -976,7 +874,7 @@ class _EventCardState extends State<EventCard>
                         '$animPercent%',
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 13,
+                          fontSize: AppFont.label,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
@@ -984,7 +882,7 @@ class _EventCardState extends State<EventCard>
                   ),
                   const SizedBox(height: 4),
                   ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
                     child: LinearProgressIndicator(
                       value: _progressAnim.value,
                       minHeight: 8,

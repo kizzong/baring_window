@@ -93,10 +93,29 @@
                 <action android:name="es.antonborri.home_widget.action.BACKGROUND" />
             </intent-filter>
         </receiver>
+        <!-- 할 일 위젯 완료 처리 리시버 -->
+        <receiver
+            android:name=".TodoToggleReceiver"
+            android:exported="false" />
         <!-- 자정 위젯 업데이트 리시버 -->
         <receiver
             android:name=".MidnightWidgetUpdateReceiver"
             android:exported="false" />
+        <!-- 예약 알림 수신 (flutter_local_notifications). 없으면 예약한 알림이 하나도 뜨지 않는다. -->
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
+            android:exported="false" />
+        <!-- 재부팅, 앱 업데이트 뒤 알림 다시 예약 -->
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
         <!-- 부팅 완료 리시버 -->
         <receiver
             android:name=".BootCompletedReceiver"

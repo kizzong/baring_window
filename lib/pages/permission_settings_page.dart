@@ -1,3 +1,5 @@
+import 'package:baring_windows/theme/app_tokens.dart';
+import 'package:baring_windows/widgets/app_snackbar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:baring_windows/theme/app_colors.dart';
@@ -58,20 +60,10 @@ class _PermissionSettingsPageState extends State<PermissionSettingsPage>
     } catch (e) {
       debugPrint('설정 열기 오류: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text(
-              '설정 > 앱 > 바링 > 권한에서 캘린더를 허용해주세요',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-            backgroundColor: const Color(0xFFFF9800),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            margin: const EdgeInsets.all(16),
-            duration: const Duration(seconds: 4),
-          ),
+        showAppSnackBar(
+          context,
+          '설정 > 앱 > 바링 > 권한에서 허용해 주세요',
+          isError: true,
         );
       }
     }
@@ -86,19 +78,19 @@ class _PermissionSettingsPageState extends State<PermissionSettingsPage>
     final c = context.colors;
     final bool isGranted = granted == true;
     final Color badgeColor = granted == null
-        ? const Color(0xFF64748B)
+        ? c.subtle
         : isGranted
-            ? const Color(0xFF22C55E)
-            : const Color(0xFFEF4444);
+            ? c.success
+            : c.danger;
     final String badgeText =
-        granted == null ? '확인중' : isGranted ? '허용' : '거부';
+        granted == null ? '확인 중' : isGranted ? '허용' : '거부';
 
     return GestureDetector(
       onTap: _openAppSettings,
       child: Container(
         decoration: BoxDecoration(
           color: c.textPrimary.withOpacity(0.03),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
           border:
               Border.all(color: c.textPrimary.withOpacity(0.05)),
         ),
@@ -110,7 +102,7 @@ class _PermissionSettingsPageState extends State<PermissionSettingsPage>
               height: 36,
               decoration: BoxDecoration(
                 color: c.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(AppRadius.md),
               ),
               child: Icon(icon, color: c.primary, size: 20),
             ),
@@ -123,7 +115,7 @@ class _PermissionSettingsPageState extends State<PermissionSettingsPage>
                     title,
                     style: TextStyle(
                       color: c.textPrimary,
-                      fontSize: 15,
+                      fontSize: AppFont.body,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -132,7 +124,7 @@ class _PermissionSettingsPageState extends State<PermissionSettingsPage>
                     desc,
                     style: TextStyle(
                       color: c.subtle,
-                      fontSize: 12,
+                      fontSize: AppFont.caption,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -144,13 +136,13 @@ class _PermissionSettingsPageState extends State<PermissionSettingsPage>
                   horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
                 color: badgeColor.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(AppRadius.sm),
               ),
               child: Text(
                 badgeText,
                 style: TextStyle(
                   color: badgeColor,
-                  fontSize: 12,
+                  fontSize: AppFont.caption,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -158,7 +150,7 @@ class _PermissionSettingsPageState extends State<PermissionSettingsPage>
             const SizedBox(width: 4),
             Icon(
               Icons.chevron_right_rounded,
-              color: c.textPrimary.withOpacity(0.3),
+              color: c.textSecondary,
               size: 20,
             ),
           ],
@@ -185,7 +177,7 @@ class _PermissionSettingsPageState extends State<PermissionSettingsPage>
           '권한 설정',
           style: TextStyle(
             color: c.textPrimary,
-            fontSize: 18,
+            fontSize: AppFont.title,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -200,7 +192,7 @@ class _PermissionSettingsPageState extends State<PermissionSettingsPage>
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: c.cardBg,
-                  borderRadius: BorderRadius.circular(18),
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
                   border: Border.all(color: c.borderColor),
                 ),
                 child: Column(
@@ -215,7 +207,7 @@ class _PermissionSettingsPageState extends State<PermissionSettingsPage>
                     _buildPermissionRow(
                       icon: Icons.notifications_rounded,
                       title: '알림',
-                      desc: '할일 알림 및 일정 알림',
+                      desc: '할 일 알림 및 일정 알림',
                       granted: permNotification,
                     ),
                   ],

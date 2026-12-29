@@ -1,19 +1,18 @@
-import 'dart:async';
 import 'package:baring_windows/main.dart';
-import 'package:baring_windows/services/notification_service.dart';
-import 'package:baring_windows/services/widget_service.dart';
 import 'package:baring_windows/onboarding/on_boarding1.dart';
-import 'package:baring_windows/onboarding/on_boarding2.dart';
-import 'package:baring_windows/onboarding/on_boarding3.dart';
 import 'package:baring_windows/onboarding/on_boarding4.dart';
 import 'package:baring_windows/onboarding/on_boarding5.dart';
 import 'package:baring_windows/onboarding/on_boarding6.dart';
-import 'package:baring_windows/onboarding/on_boarding7.dart';
 import 'package:baring_windows/onboarding/on_boarding_service.dart';
+import 'package:baring_windows/services/goal_store.dart';
+import 'package:baring_windows/services/notification_service.dart';
+import 'package:baring_windows/services/widget_service.dart';
 import 'package:baring_windows/theme/app_colors.dart';
+import 'package:baring_windows/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:smooth_page_indicator/smooth_page_indicator.dart';
 
+/// 첫 실행 안내 4단계: 소개 → 첫 목표 → 이름 → 알림
 class OnboardingPage extends StatefulWidget {
   const OnboardingPage({super.key});
 
@@ -22,82 +21,13 @@ class OnboardingPage extends StatefulWidget {
 }
 
 class _OnboardingPageState extends State<OnboardingPage> {
-  final PageController _controller = PageController();
-  int _currentPage = 0;
-  final GlobalKey<OnboardingPage4State> _page4Key = GlobalKey();
-  final GlobalKey<OnboardingPage5State> _page5Key = GlobalKey();
+  static const _pageCount = 4;
 
-  void _goToPage(int page) {
-    _controller.animateToPage(
-      page,
-      duration: const Duration(milliseconds: 500),
-      curve: Curves.ease,
-    );
-  }
-
-  void _nextPage() {
-    if (_currentPage < 6) {
-      _goToPage(_currentPage + 1);
-    }
-  }
-
-  void _skip() {
-    _goToPage(6);
-  }
-
-  void _onGoalSaved() {
-    _nextPage();
-  }
-
-  void _onProfileSaved() {
-    _nextPage();
-  }
-
-  ScrollPhysics _getPhysics() {
-    if (_currentPage >= 3) {
-      return const NeverScrollableScrollPhysics();
-    }
-    return const ScrollPhysics();
-  }
-
-  String _getButtonText() {
-    switch (_currentPage) {
-      case 0:
-      case 1:
-        return '다음';
-      case 2:
-        return '시작하기';
-      case 3:
-      case 4:
-        return '다음';
-      case 5:
-        return '다음';
-      case 6:
-        return '바링 시작하기';
-      default:
-        return '다음';
-    }
-  }
-
-  void _onButtonPressed() {
-    FocusScope.of(context).unfocus();
-    switch (_currentPage) {
-      case 0:
-      case 1:
-      case 2:
-        _nextPage();
-        break;
-      case 3:
-        _page4Key.currentState?.saveGoal();
-        break;
-      case 4:
-        _page5Key.currentState?.saveProfile();
-        break;
-      case 5:
-        _nextPage();
-        break;
-    }
-  }
+  final _controller = PageController();
+  final _goalKey = GlobalKey<OnboardingPage4State>();
+  final _profileKey = GlobalKey<OnboardingPage5State>();
+  int _page = 0;
+  bool _finishing = false;
 
   @override
   void dispose() {
@@ -105,12 +35,60 @@ class _OnboardingPageState extends State<OnboardingPage> {
     super.dispose();
   }
 
+  void _goTo(int page) {
+    FocusScope.of(context).unfocus();
+    _controller.animateToPage(
+      page,
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.ease,
+    );
+  }
+
+  void _next() => _goTo(_page + 1);
+
+  void _onPrimary() {
+    switch (_page) {
+      case 0:
+        _next();
+      case 1:
+        _goalKey.currentState?.saveGoal(); // 저장되면 다음으로 넘어간다
+      case 2:
+        _profileKey.currentState?.saveProfile();
+      case 3:
+        _finish(askNotification: true);
+    }
+  }
+
+  Future<void> _finish({required bool askNotification}) async {
+    if (_finishing) return;
+    setState(() => _finishing = true);
+    // 방금 만든 첫 목표를 위젯에도 바로 보여준다
+    GoalStore.migrate();
+    WidgetService.updateWidget();
+    // 권한 팝업이 겹치지 않도록 순서대로 요청
+    if (askNotification) await NotificationService.requestPermission();
+    await WidgetService.requestLocationPermission();
+    await OnboardingService.completeOnboarding();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      PageRouteBuilder(
+        pageBuilder: (_, _, _) => const MainAppScreen(),
+        transitionsBuilder: (_, animation, _, child) =>
+            FadeTransition(opacity: animation, child: child),
+        transitionDuration: const Duration(milliseconds: 500),
+      ),
+      (route) => false,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final w = MediaQuery.of(context).size.width;
-    final h = MediaQuery.of(context).size.height;
-    final bottomPadding = MediaQuery.of(context).padding.bottom;
+    final skip = switch (_page) {
+      1 => ('나중에 만들기', _next),
+      3 => ('나중에 받기', () => _finish(askNotification: false)),
+      _ => null,
+    };
 
     return Scaffold(
       backgroundColor: c.scaffoldBg,
@@ -119,221 +97,101 @@ class _OnboardingPageState extends State<OnboardingPage> {
           Expanded(
             child: PageView(
               controller: _controller,
-              physics: _getPhysics(),
-              onPageChanged: (index) {
-                setState(() {
-                  _currentPage = index;
-                });
-                if (index == 5) {
-                  Future.delayed(const Duration(seconds: 1), () async {
-                    // 권한 팝업이 겹치지 않도록 순서대로 요청
-                    await NotificationService.requestPermission();
-                    await WidgetService.requestLocationPermission();
-                  });
-                }
-              },
+              // 입력을 건너뛰지 않도록 버튼으로만 이동
+              physics: const NeverScrollableScrollPhysics(),
+              onPageChanged: (index) => setState(() => _page = index),
               children: [
                 const OnboardingPage1(),
-                const OnboardingPage2(),
-                const OnboardingPage3(),
-                OnboardingPage4(
-                  key: _page4Key,
-                  onGoalSaved: _onGoalSaved,
-                ),
-                OnboardingPage5(
-                  key: _page5Key,
-                  onProfileSaved: _onProfileSaved,
-                ),
+                OnboardingPage4(key: _goalKey, onGoalSaved: _next),
+                OnboardingPage5(key: _profileKey, onProfileSaved: _next),
                 const OnboardingPage6(),
-                const OnboardingPage7(),
               ],
             ),
           ),
-
-          // Bottom controls
-          Container(
-            color: c.scaffoldBg,
-            padding: EdgeInsets.only(
-              bottom: bottomPadding + h * 0.02,
-              top: h * 0.015,
-            ),
-            child: Column(
-              children: [
-                SmoothPageIndicator(
-                  controller: _controller,
-                  count: 7,
-                  effect: WormEffect(
-                    dotHeight: 10,
-                    dotWidth: 10,
-                    spacing: 12,
-                    dotColor: c.textPrimary.withOpacity(0.3),
-                    activeDotColor: c.primary,
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(22, 12, 22, 8),
+              child: Column(
+                children: [
+                  SmoothPageIndicator(
+                    controller: _controller,
+                    count: _pageCount,
+                    effect: WormEffect(
+                      dotHeight: 8,
+                      dotWidth: 8,
+                      spacing: 12,
+                      dotColor: c.subtle.withValues(alpha: 0.35),
+                      activeDotColor: c.primary,
+                    ),
                   ),
-                ),
-                SizedBox(height: h * 0.02),
-
-                if (_currentPage == 6)
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: w * 0.06),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: h * 0.068,
-                          height: h * 0.068,
-                          child: ElevatedButton(
-                            onPressed: () => _goToPage(_currentPage - 1),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: c.textPrimary.withOpacity(0.10),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                              elevation: 0,
-                              padding: EdgeInsets.zero,
-                            ),
-                            child: Icon(
-                              Icons.arrow_back_ios_new_rounded,
-                              color: c.textPrimary,
-                              size: 20,
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      if (_page > 0) ...[
+                        IconButton.filledTonal(
+                          tooltip: '이전',
+                          onPressed: _finishing ? null : () => _goTo(_page - 1),
+                          style: IconButton.styleFrom(
+                            fixedSize: const Size.square(56),
+                            backgroundColor: c.subtle.withValues(alpha: 0.15),
+                            foregroundColor: c.textPrimary,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(AppRadius.lg),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: SizedBox(
-                            height: h * 0.068,
-                            child: GestureDetector(
-                              onTap: () {
-                                OnboardingService.completeOnboarding();
-                                Navigator.of(context).pushAndRemoveUntil(
-                                  PageRouteBuilder(
-                                    pageBuilder: (context, animation, _) =>
-                                        const MainAppScreen(),
-                                    transitionsBuilder:
-                                        (context, animation, _, child) {
-                                      return FadeTransition(
-                                        opacity: animation,
-                                        child: child,
-                                      );
-                                    },
-                                    transitionDuration:
-                                        const Duration(milliseconds: 500),
-                                  ),
-                                  (route) => false,
-                                );
-                              },
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF3E7BFF),
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
-                                alignment: Alignment.center,
-                                child: const Text(
-                                  '바링 시작하기',
-                                  style: TextStyle(
-                                    fontSize: 22,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
+                          icon: const Icon(
+                            Icons.arrow_back_ios_new_rounded,
+                            size: 20,
                           ),
                         ),
+                        const SizedBox(width: 12),
                       ],
-                    ),
-                  )
-                else if (_currentPage > 0)
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: w * 0.06),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: h * 0.068,
-                          height: h * 0.068,
-                          child: ElevatedButton(
-                            onPressed: () => _goToPage(_currentPage - 1),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: c.textPrimary.withOpacity(0.10),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(18),
-                              ),
-                              elevation: 0,
-                              padding: EdgeInsets.zero,
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: _finishing ? null : _onPrimary,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: c.primary,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size.fromHeight(56),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(AppRadius.lg),
                             ),
-                            child: Icon(
-                              Icons.arrow_back_ios_new_rounded,
-                              color: c.textPrimary,
-                              size: 20,
+                          ),
+                          child: Text(
+                            switch (_page) {
+                              0 => '시작하기',
+                              3 => '알림 받기',
+                              _ => '다음',
+                            },
+                            style: const TextStyle(
+                              fontSize: AppFont.title,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: SizedBox(
-                            height: h * 0.068,
-                            child: ElevatedButton(
-                              onPressed: _onButtonPressed,
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: c.primary,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
-                                elevation: 0,
-                              ),
-                              child: Text(
-                                _getButtonText(),
-                                style: TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w800,
-                                  color: c.scaffoldBg,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else
+                      ),
+                    ],
+                  ),
+                  // 자리를 항상 비워 두어 버튼 위치가 흔들리지 않게 한다.
                   SizedBox(
-                    width: w * 0.88,
-                    height: h * 0.068,
-                    child: ElevatedButton(
-                      onPressed: _onButtonPressed,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: c.primary,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                        elevation: 0,
-                      ),
-                      child: Text(
-                        _getButtonText(),
-                        style: TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          color: c.scaffoldBg,
-                        ),
-                      ),
-                    ),
-                  ),
-
-                // Skip button (pages 1-6, hidden on page 7)
-                if (_currentPage < 6) ...[
-                  SizedBox(height: h * 0.01),
-                  TextButton(
-                    onPressed: _skip,
-                    child: Text(
-                      '건너뛰기',
-                      style: TextStyle(
-                        color: c.subtle,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    height: kMinTouch,
+                    child: skip == null
+                        ? null
+                        : TextButton(
+                            onPressed: _finishing ? null : skip.$2,
+                            child: Text(
+                              skip.$1,
+                              style: TextStyle(
+                                color: c.textSecondary,
+                                fontSize: AppFont.label,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
                   ),
                 ],
-              ],
+              ),
             ),
           ),
         ],

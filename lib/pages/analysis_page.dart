@@ -1,6 +1,9 @@
+import 'package:baring_windows/services/widget_service.dart';
+import 'package:baring_windows/theme/app_tokens.dart';
+import 'package:baring_windows/services/planner_store.dart';
 import 'package:baring_windows/theme/app_colors.dart';
 import 'package:flutter/material.dart';
-import 'package:hive/hive.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 import 'package:intl/intl.dart';
 
 class AnalysisPage extends StatefulWidget {
@@ -31,33 +34,31 @@ class _AnalysisPageState extends State<AnalysisPage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _animController.forward();
     });
+    // 옆 탭에서 완료 표시를 바꿔도 통계가 바로 맞도록 한다.
+    _data.addListener(_onDataChanged);
+  }
+
+  late final Listenable _data = Listenable.merge([
+    baringBox.listenable(keys: ['todos', 'routines']),
+    WidgetService.dataVersion,
+  ]);
+
+  void _onDataChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    _data.removeListener(_onDataChanged);
     _animController.dispose();
     super.dispose();
   }
 
   // ── 데이터 로드 ──
 
-  Map<String, List<Map<String, dynamic>>> _getAllTodos() {
-    final raw = baringBox.get('todos');
-    if (raw == null) return {};
-    final map = Map<String, dynamic>.from(raw);
-    return map.map((key, value) {
-      final list = (value as List)
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList();
-      return MapEntry(key, list);
-    });
-  }
+  Map<String, List<Item>> _getAllTodos() => PlannerStore.allTodos();
 
-  List<Map<String, dynamic>> _getAllRoutines() {
-    final raw = baringBox.get('routines');
-    if (raw == null) return [];
-    return (raw as List).map((e) => Map<String, dynamic>.from(e)).toList();
-  }
+  List<Item> _getAllRoutines() => PlannerStore.allRoutines();
 
   String _dateKey(DateTime d) => DateFormat('yyyy-MM-dd').format(d);
 
@@ -66,55 +67,6 @@ class _AnalysisPageState extends State<AnalysisPage>
   List<DateTime> _weekDays(DateTime anchor) {
     final monday = anchor.subtract(Duration(days: anchor.weekday - 1));
     return List.generate(7, (i) => monday.add(Duration(days: i)));
-  }
-
-  // ── 일별 완료 수 / 전체 수 ──
-
-  int _completedCountForDay(
-    DateTime day,
-    Map<String, List<Map<String, dynamic>>> todos,
-    List<Map<String, dynamic>> routines,
-  ) {
-    final key = _dateKey(day);
-    int count = 0;
-
-    // 할일 완료 수
-    final dayTodos = todos[key] ?? [];
-    count += dayTodos.where((t) => t['done'] == true).length;
-
-    // 루틴 완료 수
-    final weekday = day.weekday;
-    for (final r in routines) {
-      final isActive =
-          r['type'] == 'daily' ||
-          (r['type'] == 'weekly' &&
-              (List<int>.from(r['days'] ?? [])).contains(weekday));
-      if (!isActive) continue;
-      final completions = Map<String, dynamic>.from(r['completions'] ?? {});
-      if (completions[key] == true) count++;
-    }
-    return count;
-  }
-
-  int _totalCountForDay(
-    DateTime day,
-    Map<String, List<Map<String, dynamic>>> todos,
-    List<Map<String, dynamic>> routines,
-  ) {
-    final key = _dateKey(day);
-    int count = 0;
-
-    count += (todos[key] ?? []).length;
-
-    final weekday = day.weekday;
-    for (final r in routines) {
-      final isActive =
-          r['type'] == 'daily' ||
-          (r['type'] == 'weekly' &&
-              (List<int>.from(r['days'] ?? [])).contains(weekday));
-      if (isActive) count++;
-    }
-    return count;
   }
 
   // ── 주간/월간 바 차트 데이터 ──
@@ -129,12 +81,11 @@ class _AnalysisPageState extends State<AnalysisPage>
 
     return List.generate(7, (i) {
       final d = days[i];
-      final completed = _completedCountForDay(d, todos, routines);
-      final total = _totalCountForDay(d, todos, routines);
+      final p = PlannerStore.progressOf(d, todos, routines);
       return _BarData(
         label: labels[i],
-        value: completed.toDouble(),
-        maxValue: total.toDouble(),
+        value: p.done.toDouble(),
+        maxValue: p.total.toDouble(),
         isToday: _dateKey(d) == _dateKey(today),
       );
     });
@@ -150,40 +101,16 @@ class _AnalysisPageState extends State<AnalysisPage>
     final today = DateTime(now.year, now.month, now.day);
 
     return routines.map((r) {
-      int current = 0;
-      int max = 0;
-      int streak = 0;
-      final completions = Map<String, dynamic>.from(r['completions'] ?? {});
-      final Set<String> completedKeys = {};
-
-      // 최근 365일 체크
-      for (int i = 0; i < 365; i++) {
-        final d = today.subtract(Duration(days: i));
-        final weekday = d.weekday;
-        final isActive =
-            r['type'] == 'daily' ||
-            (r['type'] == 'weekly' &&
-                (List<int>.from(r['days'] ?? [])).contains(weekday));
-        if (!isActive) continue;
-
-        if (completions[_dateKey(d)] == true) {
-          completedKeys.add(_dateKey(d));
-          streak++;
-          if (i == 0 || current > 0) current = streak;
-          if (streak > max) max = streak;
-        } else {
-          if (i == 0) current = 0;
-          streak = 0;
-        }
-      }
-
+      final streak = PlannerStore.routineStreak(r, today);
       return _StreakData(
         title: r['title'] ?? '',
-        current: current,
-        max: max,
-        completedKeys: completedKeys,
-        type: r['type'] ?? 'daily',
-        activeDays: List<int>.from(r['days'] ?? []),
+        current: streak.current,
+        max: streak.max,
+        completedKeys: {
+          for (final e in Map.from(r['completions'] ?? {}).entries)
+            if (e.value == true) e.key.toString(),
+        },
+        isActiveOn: (day) => PlannerStore.isRoutineOn(r, day),
       );
     }).toList()..sort((a, b) => b.current.compareTo(a.current));
   }
@@ -196,12 +123,9 @@ class _AnalysisPageState extends State<AnalysisPage>
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
     final todos = _getAllTodos();
     final routines = _getAllRoutines();
-    final todayTotal = _totalCountForDay(today, todos, routines);
-    final hasData = todayTotal > 0 || routines.isNotEmpty;
+    final hasData = todos.isNotEmpty || routines.isNotEmpty;
 
     return Scaffold(
       backgroundColor: c.scaffoldBg,
@@ -232,7 +156,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                             Text(
                               '분석',
                               style: TextStyle(
-                                fontSize: 24,
+                                fontSize: AppFont.display,
                                 fontWeight: FontWeight.w800,
                                 color: c.textPrimary,
                               ),
@@ -249,7 +173,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                         _buildStreaks(c),
                         const SizedBox(height: 24),
 
-                        // 3. 이번주 통계
+                        // 3. 이번 주 통계
                         _buildWeeklyStats(c, av),
                         const SizedBox(height: 40),
                       ],
@@ -274,23 +198,23 @@ class _AnalysisPageState extends State<AnalysisPage>
           Text(
             '아직 데이터가 없어요',
             style: TextStyle(
-              fontSize: 18,
+              fontSize: AppFont.title,
               fontWeight: FontWeight.w700,
               color: c.textPrimary,
             ),
           ),
           const SizedBox(height: 8),
           Text(
-            '할일이나 루틴을 추가하면\n분석 결과를 볼 수 있어요',
+            '할 일이나 루틴을 추가하면\n분석 결과를 볼 수 있어요',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, color: c.textSecondary),
+            style: TextStyle(fontSize: AppFont.label, color: c.textSecondary),
           ),
         ],
       ),
     );
   }
 
-  // ── 3. 이번주 통계 ──
+  // ── 3. 이번 주 통계 ──
 
   Widget _buildWeeklyStats(AppColors c, double animValue) {
     final bars = _weeklyBarData();
@@ -298,13 +222,13 @@ class _AnalysisPageState extends State<AnalysisPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionTitle(c, '이번주 통계'),
+        _sectionTitle(c, '이번 주 통계'),
         const SizedBox(height: 12),
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: c.cardBg,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(color: c.borderColor),
           ),
           child: _BarChart(
@@ -333,7 +257,7 @@ class _AnalysisPageState extends State<AnalysisPage>
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: c.cardBg,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(color: c.borderColor),
           ),
           child: Column(
@@ -352,7 +276,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                         Icons.local_fire_department,
                         size: 22,
                         color: s.current > 0
-                            ? const Color(0xFFF97316)
+                            ? c.streak
                             : c.subtle,
                       ),
                       const SizedBox(width: 10),
@@ -360,7 +284,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                         child: Text(
                           s.title,
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: AppFont.label,
                             fontWeight: FontWeight.w700,
                             color: c.textPrimary,
                           ),
@@ -374,10 +298,10 @@ class _AnalysisPageState extends State<AnalysisPage>
                           Text(
                             '${s.current}일 연속',
                             style: TextStyle(
-                              fontSize: 14,
+                              fontSize: AppFont.label,
                               fontWeight: FontWeight.w800,
                               color: s.current > 0
-                                  ? const Color(0xFFF97316)
+                                  ? c.streak
                                   : c.textSecondary,
                             ),
                           ),
@@ -385,7 +309,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                           Text(
                             '최대 ${s.max}일',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: AppFont.caption,
                               color: c.textSecondary,
                             ),
                           ),
@@ -423,7 +347,7 @@ class _AnalysisPageState extends State<AnalysisPage>
 
         // 30일 중 활성 날짜만 기준으로 달성률 계산
         final activeDays = days
-            .where((d) => s.type == 'daily' || s.activeDays.contains(d.weekday))
+            .where(s.isActiveOn)
             .toList();
         final doneDays = activeDays
             .where((d) => s.completedKeys.contains(_dateKey(d)))
@@ -434,11 +358,11 @@ class _AnalysisPageState extends State<AnalysisPage>
         // 달성률에 따른 색상
         Color rateColor;
         if (percent >= 80) {
-          rateColor = const Color(0xFF22C55E);
+          rateColor = sheetC.success;
         } else if (percent >= 50) {
-          rateColor = const Color(0xFFFBBF24);
+          rateColor = sheetC.warning;
         } else if (percent > 0) {
-          rateColor = const Color(0xFFF97316);
+          rateColor = sheetC.streak;
         } else {
           rateColor = sheetC.subtle;
         }
@@ -461,7 +385,7 @@ class _AnalysisPageState extends State<AnalysisPage>
         return Container(
           decoration: BoxDecoration(
             color: sheetC.cardBg,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
           ),
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           child: Column(
@@ -475,7 +399,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                   height: 4,
                   decoration: BoxDecoration(
                     color: sheetC.subtle.withOpacity(0.4),
-                    borderRadius: BorderRadius.circular(99),
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
                   ),
                 ),
               ),
@@ -487,7 +411,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                     Icons.local_fire_department,
                     size: 22,
                     color: s.current > 0
-                        ? const Color(0xFFF97316)
+                        ? sheetC.streak
                         : sheetC.subtle,
                   ),
                   const SizedBox(width: 8),
@@ -495,7 +419,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                     child: Text(
                       s.title,
                       style: TextStyle(
-                        fontSize: 17,
+                        fontSize: AppFont.body,
                         fontWeight: FontWeight.w800,
                         color: sheetC.textPrimary,
                       ),
@@ -512,7 +436,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                     '현재',
                     '${s.current}일 연속',
                     s.current > 0
-                        ? const Color(0xFFF97316)
+                        ? sheetC.streak
                         : sheetC.textSecondary,
                   ),
                   const SizedBox(width: 8),
@@ -525,7 +449,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: sheetC.scaffoldBg,
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -537,7 +461,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                         Text(
                           '최근 30일',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: AppFont.caption,
                             color: sheetC.textSecondary,
                             fontWeight: FontWeight.w600,
                           ),
@@ -546,7 +470,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                         Text(
                           '$doneDays',
                           style: TextStyle(
-                            fontSize: 28,
+                            fontSize: AppFont.display,
                             fontWeight: FontWeight.w900,
                             color: rateColor,
                           ),
@@ -554,7 +478,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                         Text(
                           ' / ${activeDays.length}일',
                           style: TextStyle(
-                            fontSize: 15,
+                            fontSize: AppFont.body,
                             fontWeight: FontWeight.w600,
                             color: sheetC.textSecondary,
                           ),
@@ -563,7 +487,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                         Text(
                           '$percent%',
                           style: TextStyle(
-                            fontSize: 15,
+                            fontSize: AppFont.body,
                             fontWeight: FontWeight.w800,
                             color: rateColor,
                           ),
@@ -572,7 +496,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                     ),
                     const SizedBox(height: 8),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(99),
+                      borderRadius: BorderRadius.circular(AppRadius.pill),
                       child: LinearProgressIndicator(
                         value: rate,
                         minHeight: 8,
@@ -593,7 +517,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                           child: Text(
                             d,
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: AppFont.caption,
                               fontWeight: FontWeight.w600,
                               color: sheetC.textSecondary,
                             ),
@@ -614,16 +538,14 @@ class _AnalysisPageState extends State<AnalysisPage>
                         return const Expanded(child: SizedBox(height: 34));
                       }
                       final key = _dateKey(day);
-                      final isActive =
-                          s.type == 'daily' ||
-                          s.activeDays.contains(day.weekday);
+                      final isActive = s.isActiveOn(day);
                       final isDone = s.completedKeys.contains(key);
                       final isToday = day == today;
 
                       Color bgColor;
                       Color textColor;
                       if (isDone) {
-                        bgColor = const Color(0xFFF97316);
+                        bgColor = sheetC.streak;
                         textColor = Colors.white;
                       } else if (isActive) {
                         bgColor = sheetC.borderColor;
@@ -639,7 +561,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                           margin: const EdgeInsets.symmetric(horizontal: 2),
                           decoration: BoxDecoration(
                             color: bgColor,
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(AppRadius.sm),
                             border: isToday
                                 ? Border.all(color: sheetC.primary, width: 1.5)
                                 : null,
@@ -648,7 +570,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                             child: Text(
                               '${day.day}',
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: AppFont.caption,
                                 fontWeight: isDone
                                     ? FontWeight.w800
                                     : FontWeight.w500,
@@ -666,18 +588,18 @@ class _AnalysisPageState extends State<AnalysisPage>
               // 범례
               Row(
                 children: [
-                  _legendDot(const Color(0xFFF97316)),
+                  _legendDot(sheetC.streak),
                   const SizedBox(width: 4),
                   Text(
                     '완료',
-                    style: TextStyle(fontSize: 12, color: sheetC.textSecondary),
+                    style: TextStyle(fontSize: AppFont.caption, color: sheetC.textSecondary),
                   ),
                   const SizedBox(width: 12),
                   _legendDot(sheetC.borderColor),
                   const SizedBox(width: 4),
                   Text(
                     '미완료',
-                    style: TextStyle(fontSize: 12, color: sheetC.textSecondary),
+                    style: TextStyle(fontSize: AppFont.caption, color: sheetC.textSecondary),
                   ),
                 ],
               ),
@@ -693,17 +615,17 @@ class _AnalysisPageState extends State<AnalysisPage>
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
         color: c.scaffoldBg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(AppRadius.md),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, style: TextStyle(fontSize: 12, color: c.textSecondary)),
+          Text(label, style: TextStyle(fontSize: AppFont.caption, color: c.textSecondary)),
           const SizedBox(width: 4),
           Text(
             value,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: AppFont.label,
               fontWeight: FontWeight.w800,
               color: valueColor,
             ),
@@ -719,13 +641,23 @@ class _AnalysisPageState extends State<AnalysisPage>
       height: 14,
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
         border: border != null ? Border.all(color: border) : null,
       ),
     );
   }
 
   // ── 4. 월별 통계 (히트맵) ──
+
+  void _moveMonth(int offset) {
+    setState(() {
+      _monthSlideDirection = offset;
+      _selectedMonth = DateTime(
+        _selectedMonth.year,
+        _selectedMonth.month + offset,
+      );
+    });
+  }
 
   Widget _buildMonthlyHeatmap(AppColors c) {
     final todos = _getAllTodos();
@@ -734,6 +666,9 @@ class _AnalysisPageState extends State<AnalysisPage>
     final lastDay = DateTime(_selectedMonth.year, _selectedMonth.month + 1, 0);
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
+
+    final isThisMonth =
+        _selectedMonth.year == now.year && _selectedMonth.month == now.month;
 
     // 월의 모든 날짜 데이터 생성
     final List<Map<String, dynamic>> dayData = [];
@@ -751,8 +686,8 @@ class _AnalysisPageState extends State<AnalysisPage>
           'isToday': false,
         });
       } else {
-        final completed = _completedCountForDay(date, todos, routines);
-        final total = _totalCountForDay(date, todos, routines);
+        final (done: completed, :total) =
+            PlannerStore.progressOf(date, todos, routines);
         final rate = total > 0 ? completed / total : 0.0;
 
         dayData.add({
@@ -782,74 +717,40 @@ class _AnalysisPageState extends State<AnalysisPage>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             _sectionTitle(c, '월별 통계'),
-            const Spacer(),
-            // 월 선택 컨트롤
-            GestureDetector(
-              onTap: () {
-                setState(() {
-                  _monthSlideDirection = -1;
-                  _selectedMonth = DateTime(
-                    _selectedMonth.year,
-                    _selectedMonth.month - 1,
-                  );
-                });
-              },
-              child: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: c.chipBg,
-                  borderRadius: BorderRadius.circular(8),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: '이전 달',
+                  onPressed: () => _moveMonth(-1),
+                  color: c.textPrimary,
+                  icon: const Icon(Icons.chevron_left),
                 ),
-                child: Icon(
-                  Icons.chevron_left,
-                  size: 20,
-                  color: c.textSecondary,
+                Text(
+                  '${_selectedMonth.year}년 ${_selectedMonth.month}월',
+                  style: TextStyle(
+                    fontSize: AppFont.body,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              '${_selectedMonth.year}년 ${_selectedMonth.month}월',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w700,
-                color: c.textPrimary,
-              ),
-            ),
-            const SizedBox(width: 12),
-            GestureDetector(
-              onTap: () {
-                final next = DateTime(
-                  _selectedMonth.year,
-                  _selectedMonth.month + 1,
-                );
-                if (next.isBefore(DateTime.now()) ||
-                    next.year == now.year && next.month == now.month) {
-                  setState(() {
-                    _monthSlideDirection = 1;
-                    _selectedMonth = next;
-                  });
-                }
-              },
-              child: Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: c.chipBg,
-                  borderRadius: BorderRadius.circular(8),
+                IconButton(
+                  tooltip: '다음 달',
+                  onPressed: isThisMonth ? null : () => _moveMonth(1),
+                  color: c.textPrimary,
+                  disabledColor: c.subtle.withValues(alpha: 0.4),
+                  icon: const Icon(Icons.chevron_right),
                 ),
-                child: Icon(
-                  Icons.chevron_right,
-                  size: 20,
-                  color: c.textSecondary,
-                ),
-              ),
+              ],
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 4),
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 350),
           switchInCurve: Curves.easeOutCubic,
@@ -878,7 +779,7 @@ class _AnalysisPageState extends State<AnalysisPage>
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: c.cardBg,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(AppRadius.lg),
               border: Border.all(color: c.borderColor),
             ),
             child: Column(
@@ -890,7 +791,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: c.scaffoldBg,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(AppRadius.md),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -900,20 +801,20 @@ class _AnalysisPageState extends State<AnalysisPage>
                           Text(
                             '$monthRate%',
                             style: TextStyle(
-                              fontSize: 24,
+                              fontSize: AppFont.display,
                               fontWeight: FontWeight.w900,
                               color: monthRate >= 70
-                                  ? const Color(0xFF22C55E)
+                                  ? c.success
                                   : monthRate >= 40
-                                  ? const Color(0xFFFBBF24)
-                                  : const Color(0xFFEF4444),
+                                  ? c.warning
+                                  : c.danger,
                             ),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             '완료율',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: AppFont.caption,
                               color: c.textSecondary,
                             ),
                           ),
@@ -925,7 +826,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                           Text(
                             '$monthCompleted',
                             style: TextStyle(
-                              fontSize: 24,
+                              fontSize: AppFont.display,
                               fontWeight: FontWeight.w900,
                               color: c.textPrimary,
                             ),
@@ -934,7 +835,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                           Text(
                             '완료',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: AppFont.caption,
                               color: c.textSecondary,
                             ),
                           ),
@@ -946,7 +847,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                           Text(
                             '$monthTotal',
                             style: TextStyle(
-                              fontSize: 24,
+                              fontSize: AppFont.display,
                               fontWeight: FontWeight.w900,
                               color: c.textPrimary,
                             ),
@@ -955,7 +856,7 @@ class _AnalysisPageState extends State<AnalysisPage>
                           Text(
                             '전체',
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: AppFont.caption,
                               color: c.textSecondary,
                             ),
                           ),
@@ -979,63 +880,102 @@ class _AnalysisPageState extends State<AnalysisPage>
   }
 
   Widget _buildHeatmapGrid(AppColors c, List<Map<String, dynamic>> dayData) {
-    return Wrap(
-      spacing: 4,
-      runSpacing: 4,
-      children: dayData.map((d) {
-        final day = d['day'] as int;
-        final rate = d['rate'] as double;
-        final isFuture = d['isFuture'] as bool;
-        final isToday = d['isToday'] as bool;
-        final total = d['total'] as int;
-
-        Color cellColor;
-        if (isFuture) {
-          cellColor = c.subtle.withOpacity(0.1);
-        } else if (total == 0) {
-          cellColor = c.subtle.withOpacity(0.2);
-        } else {
-          // GitHub 스타일: 완료율에 따라 색상 진하기 조절
-          final baseColor = const Color(0xFF22C55E);
-          if (rate >= 0.9) {
-            cellColor = baseColor;
-          } else if (rate >= 0.7) {
-            cellColor = baseColor.withOpacity(0.75);
-          } else if (rate >= 0.5) {
-            cellColor = baseColor.withOpacity(0.5);
-          } else if (rate >= 0.3) {
-            cellColor = baseColor.withOpacity(0.3);
-          } else if (rate > 0) {
-            cellColor = baseColor.withOpacity(0.15);
-          } else {
-            // 0% 완료 = 회색
-            cellColor = c.subtle.withOpacity(0.35);
-          }
-        }
-
-        return Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: cellColor,
-            borderRadius: BorderRadius.circular(6),
-            border: isToday ? Border.all(color: c.primary, width: 2) : null,
+    // 월요일부터 시작하는 주 단위로 맞춘다.
+    final cells = <Map<String, dynamic>?>[
+      ...List.filled(
+        DateTime(_selectedMonth.year, _selectedMonth.month).weekday - 1,
+        null,
+      ),
+      ...dayData,
+    ];
+    while (cells.length % 7 != 0) {
+      cells.add(null);
+    }
+    return Column(
+      children: [
+        Row(
+          children: [
+            for (final name in PlannerStore.dayNames)
+              Expanded(
+                child: Center(
+                  child: Text(
+                    name,
+                    style: TextStyle(
+                      fontSize: AppFont.caption,
+                      fontWeight: FontWeight.w600,
+                      color: c.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        for (int i = 0; i < cells.length; i += 7)
+          Row(
+            children: [
+              for (final d in cells.sublist(i, i + 7))
+                Expanded(
+                  child: d == null
+                      ? const SizedBox.shrink()
+                      : _heatmapCell(c, d),
+                ),
+            ],
           ),
-          alignment: Alignment.center,
-          child: Text(
-            '$day',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: isToday ? FontWeight.w800 : FontWeight.w600,
-              color: isFuture || total == 0
-                  ? c.subtle
-                  : rate > 0.3
-                  ? Colors.white
-                  : c.textSecondary,
-            ),
+      ],
+    );
+  }
+
+  static const _heatmapLevels = [0.15, 0.3, 0.5, 0.75, 1.0];
+
+  Widget _heatmapCell(AppColors c, Map<String, dynamic> d) {
+    final rate = d['rate'] as double;
+    final isToday = d['isToday'] as bool;
+    final noItems = d['isFuture'] as bool || d['total'] == 0;
+
+    final Color cell;
+    if (noItems) {
+      cell = c.subtle.withValues(alpha: 0.08);
+    } else if (rate == 0) {
+      cell = c.subtle.withValues(alpha: 0.3);
+    } else {
+      final level = rate >= 0.9
+          ? 4
+          : rate >= 0.7
+          ? 3
+          : rate >= 0.5
+          ? 2
+          : rate >= 0.3
+          ? 1
+          : 0;
+      cell = c.success.withValues(alpha: _heatmapLevels[level]);
+    }
+    final painted = Color.alphaBlend(cell, c.cardBg);
+
+    return AspectRatio(
+      aspectRatio: 1,
+      child: Container(
+        margin: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: painted,
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          border: isToday ? Border.all(color: c.primary, width: 2) : null,
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          '${d['day']}',
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(
+            fontSize: AppFont.caption,
+            fontWeight: isToday ? FontWeight.w800 : FontWeight.w600,
+            color: noItems
+                ? c.subtle
+                : painted.computeLuminance() > 0.18
+                ? const Color(0xFF0B1623)
+                : Colors.white,
           ),
-        );
-      }).toList(),
+        ),
+      ),
     );
   }
 
@@ -1043,19 +983,15 @@ class _AnalysisPageState extends State<AnalysisPage>
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Text('적음', style: TextStyle(fontSize: 10, color: c.textSecondary)),
+        Text('적음', style: TextStyle(fontSize: AppFont.caption, color: c.textSecondary)),
         const SizedBox(width: 6),
-        _heatmapLegendBox(c, const Color(0xFF22C55E).withOpacity(0.15)),
-        const SizedBox(width: 3),
-        _heatmapLegendBox(c, const Color(0xFF22C55E).withOpacity(0.3)),
-        const SizedBox(width: 3),
-        _heatmapLegendBox(c, const Color(0xFF22C55E).withOpacity(0.5)),
-        const SizedBox(width: 3),
-        _heatmapLegendBox(c, const Color(0xFF22C55E).withOpacity(0.75)),
-        const SizedBox(width: 3),
-        _heatmapLegendBox(c, const Color(0xFF22C55E)),
+        for (final level in _heatmapLevels)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 1.5),
+            child: _heatmapLegendBox(c, c.success.withValues(alpha: level)),
+          ),
         const SizedBox(width: 6),
-        Text('많음', style: TextStyle(fontSize: 10, color: c.textSecondary)),
+        Text('많음', style: TextStyle(fontSize: AppFont.caption, color: c.textSecondary)),
       ],
     );
   }
@@ -1066,7 +1002,7 @@ class _AnalysisPageState extends State<AnalysisPage>
       height: 14,
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(3),
+        borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
     );
   }
@@ -1074,24 +1010,18 @@ class _AnalysisPageState extends State<AnalysisPage>
   // ── 공통 위젯 ──
 
   static const _helpTexts = {
-    '오늘의 현황':
-        '오늘 해야 할 할일과 루틴 중 몇 개를 완료했는지 보여줘요.\n\n'
-        '큰 숫자는 완료한 개수, 아래는 전체 개수예요.\n\n'
-        '예) 오늘 할일 3개 + 루틴 2개 = 총 5개\n'
-        '그중 3개 완료 → "3 / 5" (60%)\n\n'
-        '할일과 루틴은 각각 따로 표시돼요.',
     '연속 기록':
         '각 루틴의 연속 완료 기록을 보여줘요.\n\n'
-        '현재 연속: 오늘부터 거슬러 올라가며 끊기지 않고 완료한 일수예요.\n\n'
+        '현재 연속: 끊기지 않고 완료한 일수예요. 오늘 아직 안 했어도 어제까지의 기록은 유지돼요.\n\n'
         '최대 연속: 최근 1년 내 가장 긴 연속 완료 기록이에요.\n\n'
         '주간 루틴은 해당 요일만 카운트해요.\n\n'
         '🔥 아이콘은 현재 연속 중인 루틴을 나타내요.',
-    '이번주 통계':
+    '이번 주 통계':
         '이번 주 월~일, 요일별 완료 수를 바 차트로 보여줘요.\n\n'
         '오늘은 파란색으로 강조돼요.\n\n'
-        '예) 화요일에 할일 2개 + 루틴 1개 = 전체 3개\n'
+        '예) 화요일에 할 일 2개 + 루틴 1개 = 전체 3개\n'
         '그중 1개 완료 → 숫자 "1", 바가 1/3만큼 채워져요.\n\n'
-        '회색 바 = 전체 수 (할일+루틴)\n'
+        '회색 바 = 전체 수 (할 일+루틴)\n'
         '파란 바 = 완료 수',
     '월별 통계':
         '선택한 달의 일별 완료 현황을 히트맵으로 보여줘요.\n\n'
@@ -1102,7 +1032,7 @@ class _AnalysisPageState extends State<AnalysisPage>
         '• 연한 초록 (50%+)\n'
         '• 아주 연한 초록 (30%+)\n'
         '• 거의 없음 (30% 미만)\n'
-        '• 빨간색 (0% 완료)\n\n'
+        '• 회색 (0% 완료)\n\n'
         '좌우 화살표로 월을 변경할 수 있어요.',
   };
 
@@ -1112,7 +1042,7 @@ class _AnalysisPageState extends State<AnalysisPage>
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: c.dialogBg,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.xl)),
         title: Row(
           children: [
             Icon(Icons.help_outline, size: 22, color: c.primary),
@@ -1122,14 +1052,14 @@ class _AnalysisPageState extends State<AnalysisPage>
               style: TextStyle(
                 color: c.textPrimary,
                 fontWeight: FontWeight.w800,
-                fontSize: 18,
+                fontSize: AppFont.title,
               ),
             ),
           ],
         ),
         content: Text(
           description,
-          style: TextStyle(color: c.textSecondary, fontSize: 14, height: 1.5),
+          style: TextStyle(color: c.textSecondary, fontSize: AppFont.label, height: 1.5),
         ),
         actions: [
           TextButton(
@@ -1151,7 +1081,7 @@ class _AnalysisPageState extends State<AnalysisPage>
         Text(
           title,
           style: TextStyle(
-            fontSize: 18,
+            fontSize: AppFont.title,
             fontWeight: FontWeight.w800,
             color: c.textPrimary,
           ),
@@ -1192,7 +1122,7 @@ class _BarChart extends StatelessWidget {
         child: Center(
           child: Text(
             '데이터가 없어요',
-            style: TextStyle(color: colors.textSecondary, fontSize: 14),
+            style: TextStyle(color: colors.textSecondary, fontSize: AppFont.label),
           ),
         ),
       );
@@ -1217,7 +1147,7 @@ class _BarChart extends StatelessWidget {
                 Text(
                   '${b.value.toInt()}',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: AppFont.caption,
                     fontWeight: FontWeight.w700,
                     color: b.isToday ? colors.primary : colors.textSecondary,
                   ),
@@ -1228,7 +1158,7 @@ class _BarChart extends StatelessWidget {
                   width: 28,
                   decoration: BoxDecoration(
                     color: colors.textPrimary.withOpacity(0.06),
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
                   ),
                   alignment: Alignment.bottomCenter,
                   child: Container(
@@ -1238,7 +1168,7 @@ class _BarChart extends StatelessWidget {
                       color: b.isToday
                           ? colors.primary
                           : colors.primary.withOpacity(0.5),
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(AppRadius.sm),
                     ),
                   ),
                 ),
@@ -1246,7 +1176,7 @@ class _BarChart extends StatelessWidget {
                 Text(
                   b.label,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: AppFont.caption,
                     fontWeight: b.isToday ? FontWeight.w800 : FontWeight.w600,
                     color: b.isToday ? colors.primary : colors.textSecondary,
                   ),
@@ -1281,15 +1211,13 @@ class _StreakData {
   final int current;
   final int max;
   final Set<String> completedKeys; // 'yyyy-MM-dd' 형식
-  final String type; // 'daily' | 'weekly'
-  final List<int> activeDays; // weekly일 때 요일 목록
+  final bool Function(DateTime day) isActiveOn; // 그날 해야 하는 루틴인지
 
   _StreakData({
     required this.title,
     required this.current,
     required this.max,
     required this.completedKeys,
-    required this.type,
-    required this.activeDays,
+    required this.isActiveOn,
   });
 }

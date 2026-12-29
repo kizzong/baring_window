@@ -14,7 +14,9 @@ struct BaringWidgetBundle: WidgetBundle {
         BaringWidget()
         BaringSmallWidget()
         TodoWidget()
-        BaringWidgetControl()
         BaringWidgetLiveActivity()
+        if #available(iOS 18.0, *) {
+            BaringWidgetControl()
+        }
     }
 }

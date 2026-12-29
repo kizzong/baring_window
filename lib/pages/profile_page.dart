@@ -1,12 +1,15 @@
-import 'dart:io';
+import 'package:baring_windows/theme/app_tokens.dart';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:baring_windows/theme/app_colors.dart';
 import 'package:baring_windows/main.dart' show isDarkMode;
+import 'package:baring_windows/services/feedback_service.dart';
+import 'package:baring_windows/services/profile_photo.dart';
+import 'package:baring_windows/widgets/app_snackbar.dart';
 import 'notification_settings_page.dart';
 import 'permission_settings_page.dart';
 
@@ -24,9 +27,8 @@ class _ProfilePageState extends State<ProfilePage> {
 
   final TextEditingController _nameController =
       TextEditingController();
-  bool isEditingName = false;
 
-  String? profileImagePath;
+  Uint8List? profileImage;
   final ImagePicker _picker = ImagePicker();
 
   void _loadUserName() {
@@ -83,58 +85,16 @@ class _ProfilePageState extends State<ProfilePage> {
       final croppedPath = await _cropImage(image.path);
       if (croppedPath == null) return;
 
-      setState(() {
-        profileImagePath = croppedPath;
-      });
-      await baringBox.put("profileImagePath", croppedPath);
+      await ProfilePhoto.saveFile(croppedPath);
 
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                Icon(Icons.check_circle, color: Colors.white),
-                SizedBox(width: 12),
-                Text(
-                  '프로필 사진이 변경되었습니다',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-            backgroundColor: Color(0xFF22C55E),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            margin: EdgeInsets.all(16),
-            duration: Duration(seconds: 2),
-          ),
-        );
+        setState(() => profileImage = ProfilePhoto.bytes);
+        showAppSnackBar(context, '프로필 사진이 변경되었습니다');
       }
     } catch (e) {
       print('이미지 선택 오류: $e');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                Icon(Icons.error_outline, color: Colors.white),
-                SizedBox(width: 12),
-                Text(
-                  '이미지를 선택할 수 없습니다',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-            backgroundColor: Color(0xFFE06A6A),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            margin: EdgeInsets.all(16),
-            duration: Duration(seconds: 2),
-          ),
-        );
+        showAppSnackBar(context, '이미지를 선택할 수 없습니다', isError: true);
       }
     }
   }
@@ -144,53 +104,12 @@ class _ProfilePageState extends State<ProfilePage> {
     if (newName.isNotEmpty) {
       setState(() {
         userName = newName;
-        isEditingName = false;
       });
       baringBox.put("userName", newName);
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              Icon(Icons.check_circle, color: Colors.white),
-              SizedBox(width: 12),
-              Text(
-                '이름이 변경되었습니다',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
-            ],
-          ),
-          backgroundColor: Color(0xFF22C55E),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          margin: EdgeInsets.all(16),
-          duration: Duration(seconds: 2),
-        ),
-      );
+      showAppSnackBar(context, '이름이 변경되었습니다');
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              Icon(Icons.warning_amber_rounded, color: Colors.white),
-              SizedBox(width: 12),
-              Text(
-                '이름을 입력해주세요',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
-            ],
-          ),
-          backgroundColor: Color(0xFFFF9800),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-          margin: EdgeInsets.all(16),
-          duration: Duration(seconds: 2),
-        ),
-      );
+      showAppSnackBar(context, '이름을 입력해주세요', isError: true);
     }
   }
 
@@ -200,7 +119,7 @@ class _ProfilePageState extends State<ProfilePage> {
       context: context,
       backgroundColor: c.dialogBg,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
       ),
       builder: (context) {
         return SafeArea(
@@ -222,44 +141,21 @@ class _ProfilePageState extends State<ProfilePage> {
                   _pickAndCropImage(ImageSource.camera);
                 },
               ),
-              if (profileImagePath != null)
+              if (profileImage != null)
                 ListTile(
-                  leading: Icon(Icons.delete, color: Color(0xFFE06A6A)),
+                  leading: Icon(Icons.delete, color: c.danger),
                   title: Text(
                     '사진 삭제',
-                    style: TextStyle(color: Color(0xFFE06A6A)),
+                    style: TextStyle(color: c.danger),
                   ),
                   onTap: () {
                     Navigator.pop(context);
                     setState(() {
-                      profileImagePath = null;
+                      profileImage = null;
                     });
-                    baringBox.delete("profileImagePath");
+                    ProfilePhoto.remove();
 
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Row(
-                          children: [
-                            Icon(Icons.check_circle, color: Colors.white),
-                            SizedBox(width: 12),
-                            Text(
-                              '프로필 사진이 삭제되었습니다',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                        backgroundColor: Color(0xFF64748B),
-                        behavior: SnackBarBehavior.floating,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        margin: EdgeInsets.all(16),
-                        duration: Duration(seconds: 2),
-                      ),
-                    );
+                    showAppSnackBar(context, '프로필 사진이 삭제되었습니다');
                   },
                 ),
             ],
@@ -270,57 +166,12 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _openReviewPage() async {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            Icon(Icons.favorite, color: Colors.white),
-            SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                '감사합니다! 소중한 후기 부탁드려요 💙',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: Color(0xFF2D86FF),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        margin: EdgeInsets.all(16),
-        duration: Duration(seconds: 3),
-      ),
-    );
+    showAppSnackBar(context, '감사합니다! 소중한 후기 부탁드려요 💙');
 
-    await Future.delayed(Duration(seconds: 1));
-
-    final Uri reviewUrl;
-
-    if (Platform.isAndroid) {
-      reviewUrl = Uri.parse('market://details?id=com.example.baring_windows');
-    } else if (Platform.isIOS) {
-      reviewUrl = Uri.parse(
-        'https://apps.apple.com/app/id6743991553?action=write-review',
-      );
-    } else {
-      return;
-    }
-
-    try {
-      if (await canLaunchUrl(reviewUrl)) {
-        await launchUrl(reviewUrl, mode: LaunchMode.externalApplication);
-      } else {
-        throw '스토어를 열 수 없습니다';
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('리뷰 페이지를 열 수 없습니다'),
-            backgroundColor: Color(0xFFE06A6A),
-          ),
-        );
-      }
+    await Future.delayed(const Duration(seconds: 1));
+    final opened = await FeedbackService.openStoreReview();
+    if (!opened && mounted) {
+      showAppSnackBar(context, '리뷰 페이지를 열 수 없습니다', isError: true);
     }
   }
 
@@ -332,7 +183,7 @@ class _ProfilePageState extends State<ProfilePage> {
         return AlertDialog(
           backgroundColor: c.dialogBg,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(AppRadius.xl),
           ),
           title: Row(
             children: [
@@ -346,7 +197,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 '소중한 의견 감사합니다',
                 style: TextStyle(
                   color: c.textPrimary,
-                  fontSize: 18,
+                  fontSize: AppFont.title,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -360,7 +211,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 '아쉬운 부분이 있으셨군요.\n더 나은 서비스를 제공하기 위해 노력하겠습니다.',
                 style: TextStyle(
                   color: c.textPrimary.withOpacity(0.85),
-                  fontSize: 15,
+                  fontSize: AppFont.body,
                   height: 1.5,
                 ),
               ),
@@ -369,7 +220,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 padding: EdgeInsets.all(14),
                 decoration: BoxDecoration(
                   color: c.borderColor,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(AppRadius.md),
                   border: Border.all(color: c.textPrimary.withOpacity(0.1)),
                 ),
                 child: Column(
@@ -387,7 +238,7 @@ class _ProfilePageState extends State<ProfilePage> {
                           '카카오톡으로 피드백 보내기',
                           style: TextStyle(
                             color: Color(0xFFFFE812),
-                            fontSize: 13,
+                            fontSize: AppFont.label,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -398,7 +249,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       '오픈채팅에서 의견을 남겨주세요!',
                       style: TextStyle(
                         color: c.textPrimary,
-                        fontSize: 15,
+                        fontSize: AppFont.body,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -413,7 +264,7 @@ class _ProfilePageState extends State<ProfilePage> {
               child: Text(
                 '닫기',
                 style: TextStyle(
-                  color: c.textPrimary.withOpacity(0.6),
+                  color: c.textSecondary,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -432,7 +283,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 backgroundColor: Color(0xFFFFE812),
                 foregroundColor: Color(0xFF3C1E1E),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(AppRadius.md),
                 ),
                 padding: EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               ),
@@ -444,37 +295,9 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _openKakaoFeedback() async {
-    final Uri kakaoUrl = Uri.parse('https://open.kakao.com/o/sdDlLufi');
-
-    try {
-      if (await canLaunchUrl(kakaoUrl)) {
-        await launchUrl(kakaoUrl, mode: LaunchMode.externalApplication);
-      } else {
-        throw '카카오톡을 열 수 없습니다';
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                Icon(Icons.info_outline, color: Colors.white),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Text('카카오톡을 열 수 없습니다', style: TextStyle(fontSize: 14)),
-                ),
-              ],
-            ),
-            backgroundColor: Color(0xFFFF9800),
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-            margin: EdgeInsets.all(16),
-            duration: Duration(seconds: 4),
-          ),
-        );
-      }
+    final opened = await FeedbackService.openKakaoChat();
+    if (!opened && mounted) {
+      showAppSnackBar(context, '카카오톡을 열 수 없습니다', isError: true);
     }
   }
 
@@ -487,13 +310,13 @@ class _ProfilePageState extends State<ProfilePage> {
         return AlertDialog(
           backgroundColor: c.dialogBg,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(AppRadius.xl),
           ),
           title: Text(
             '이름 변경',
             style: TextStyle(
               color: c.textPrimary,
-              fontSize: 18,
+              fontSize: AppFont.title,
               fontWeight: FontWeight.w800,
             ),
           ),
@@ -503,7 +326,7 @@ class _ProfilePageState extends State<ProfilePage> {
             autofocus: true,
             style: TextStyle(
               color: c.textPrimary,
-              fontSize: 16,
+              fontSize: AppFont.body,
               fontWeight: FontWeight.w700,
             ),
             decoration: InputDecoration(
@@ -525,12 +348,11 @@ class _ProfilePageState extends State<ProfilePage> {
             TextButton(
               onPressed: () {
                 Navigator.pop(ctx);
-                setState(() => isEditingName = false);
               },
               child: Text(
                 '취소',
                 style: TextStyle(
-                  color: c.textPrimary.withOpacity(0.6),
+                  color: c.textSecondary,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -563,12 +385,11 @@ class _ProfilePageState extends State<ProfilePage> {
 
   void _loadUserData() {
     final savedName = baringBox.get("userName", defaultValue: "바링");
-    final savedImagePath = baringBox.get("profileImagePath");
 
     setState(() {
       userName = savedName;
       _nameController.text = savedName;
-      profileImagePath = savedImagePath;
+      profileImage = ProfilePhoto.bytes;
     });
   }
 
@@ -591,37 +412,10 @@ class _ProfilePageState extends State<ProfilePage> {
           '프로필',
           style: TextStyle(
             color: c.textPrimary,
-            fontSize: 18,
+            fontSize: AppFont.title,
             fontWeight: FontWeight.w700,
           ),
         ),
-        actions: isEditingName
-            ? [
-                TextButton(
-                  onPressed: _saveProfile,
-                  child: Text(
-                    "완료",
-                    style: TextStyle(
-                      color: c.primary,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ]
-            : [
-                TextButton(
-                  onPressed: () {},
-                  child: Text(
-                    "완료",
-                    style: TextStyle(
-                      color: c.primary,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
       ),
       body: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
@@ -648,9 +442,9 @@ class _ProfilePageState extends State<ProfilePage> {
                           ),
                         ),
                         child: ClipOval(
-                          child: profileImagePath != null
-                              ? Image.file(
-                                  File(profileImagePath!),
+                          child: profileImage != null
+                              ? Image.memory(
+                                  profileImage!,
                                   fit: BoxFit.cover,
                                   errorBuilder: (context, error, stackTrace) {
                                     return Container(
@@ -705,7 +499,7 @@ class _ProfilePageState extends State<ProfilePage> {
                     userName,
                     style: TextStyle(
                       color: c.textPrimary,
-                      fontSize: 28,
+                      fontSize: AppFont.display,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -719,13 +513,13 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                     decoration: BoxDecoration(
                       color: c.textPrimary.withOpacity(0.05),
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(AppRadius.md),
                     ),
                     child: Text(
-                      'Primium',
+                      'Premium',
                       style: TextStyle(
                         color: c.primary,
-                        fontSize: 14,
+                        fontSize: AppFont.label,
                         fontWeight: FontWeight.w600,
                         letterSpacing: 0.2,
                       ),
@@ -745,14 +539,11 @@ class _ProfilePageState extends State<ProfilePage> {
                       userName,
                       style: TextStyle(
                         color: c.subtle,
-                        fontSize: 15,
+                        fontSize: AppFont.body,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     onTap: () {
-                      setState(() {
-                        isEditingName = true;
-                      });
                       _showNameEditDialog();
                     },
                   ),
@@ -765,7 +556,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 const SizedBox(height: 8),
                 _CardBox(
                   child: _SettingsRow(
-                    title: '할일 알림',
+                    title: '할 일 알림',
                     onTap: () {
                       Navigator.push(
                         context,
@@ -870,7 +661,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: c.cardBg,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
                     border: Border.all(color: c.borderColor),
                   ),
                   child: Column(
@@ -880,7 +671,7 @@ class _ProfilePageState extends State<ProfilePage> {
                         '앱이 마음에 드시나요?',
                         style: TextStyle(
                           color: c.textPrimary.withOpacity(0.85),
-                          fontSize: 15,
+                          fontSize: AppFont.body,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -892,15 +683,15 @@ class _ProfilePageState extends State<ProfilePage> {
                               height: 54,
                               decoration: BoxDecoration(
                                 color: Colors.transparent,
-                                borderRadius: BorderRadius.circular(16),
+                                borderRadius: BorderRadius.circular(AppRadius.lg),
                                 border: Border.all(
-                                  color: const Color(0xFF2D86FF).withOpacity(0.55),
+                                  color: c.primary.withOpacity(0.55),
                                   width: 1.2,
                                 ),
                               ),
                               child: TextButton(
                                 onPressed: _openReviewPage,
-                                child: Row(
+                                child: FittedBox(fit: BoxFit.scaleDown, child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Icon(
@@ -913,12 +704,12 @@ class _ProfilePageState extends State<ProfilePage> {
                                       '좋아요!',
                                       style: TextStyle(
                                         color: c.textPrimary,
-                                        fontSize: 16,
+                                        fontSize: AppFont.body,
                                         fontWeight: FontWeight.w800,
                                       ),
                                     ),
                                   ],
-                                ),
+                                )),
                               ),
                             ),
                           ),
@@ -928,15 +719,15 @@ class _ProfilePageState extends State<ProfilePage> {
                               height: 54,
                               decoration: BoxDecoration(
                                 color: Colors.transparent,
-                                borderRadius: BorderRadius.circular(16),
+                                borderRadius: BorderRadius.circular(AppRadius.lg),
                                 border: Border.all(
-                                  color: const Color(0xFFE06A6A).withOpacity(0.55),
+                                  color: c.danger.withOpacity(0.55),
                                   width: 1.2,
                                 ),
                               ),
                               child: TextButton(
                                 onPressed: _showFeedbackDialog,
-                                child: Row(
+                                child: FittedBox(fit: BoxFit.scaleDown, child: Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Icon(
@@ -949,12 +740,12 @@ class _ProfilePageState extends State<ProfilePage> {
                                       '아쉬워요..',
                                       style: TextStyle(
                                         color: c.textPrimary,
-                                        fontSize: 16,
+                                        fontSize: AppFont.body,
                                         fontWeight: FontWeight.w800,
                                       ),
                                     ),
                                   ],
-                                ),
+                                )),
                               ),
                             ),
                           ),
@@ -984,8 +775,8 @@ class _SectionHeader extends StatelessWidget {
     return Text(
       title,
       style: TextStyle(
-        color: c.textPrimary.withOpacity(0.60),
-        fontSize: 12,
+        color: c.textSecondary,
+        fontSize: AppFont.caption,
         fontWeight: FontWeight.w800,
         letterSpacing: 1.4,
       ),
@@ -1004,7 +795,7 @@ class _CardBox extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       decoration: BoxDecoration(
         color: c.cardBg,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: c.borderColor),
       ),
       child: child,
@@ -1027,10 +818,10 @@ class _SettingsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(AppRadius.md),
       onTap: onTap,
       child: SizedBox(
-        height: 44,
+        height: kMinTouch,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 2),
           child: Row(
@@ -1040,7 +831,7 @@ class _SettingsRow extends StatelessWidget {
                   title,
                   style: TextStyle(
                     color: c.textPrimary,
-                    fontSize: 16,
+                    fontSize: AppFont.body,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1051,7 +842,7 @@ class _SettingsRow extends StatelessWidget {
               ],
               Icon(
                 Icons.chevron_right_rounded,
-                color: c.textPrimary.withOpacity(0.3),
+                color: c.textSecondary,
                 size: 22,
               ),
             ],
@@ -1077,7 +868,7 @@ class _SettingsToggleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     return SizedBox(
-      height: 44,
+      height: kMinTouch,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2),
         child: Row(
@@ -1087,7 +878,7 @@ class _SettingsToggleRow extends StatelessWidget {
                 title,
                 style: TextStyle(
                   color: c.textPrimary,
-                  fontSize: 16,
+                  fontSize: AppFont.body,
                   fontWeight: FontWeight.w700,
                 ),
               ),

@@ -1,3 +1,4 @@
+import 'package:baring_windows/theme/app_tokens.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
 
@@ -9,7 +10,10 @@ import 'package:baring_windows/pages/todo_page.dart';
 import 'package:baring_windows/pages/analysis_page.dart';
 import 'package:baring_windows/pages/profile_page.dart';
 // import 'package:baring_windows/pages/dday_settings_page.dart';
+import 'package:baring_windows/services/feedback_service.dart';
 import 'package:baring_windows/services/notification_service.dart';
+import 'package:baring_windows/services/planner_store.dart';
+import 'package:baring_windows/services/profile_photo.dart';
 import 'package:baring_windows/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -33,6 +37,7 @@ void main() async {
     await initializeDateFormatting();
     await Hive.initFlutter();
     await Hive.openBox('baring');
+    await ProfilePhoto.migrate();
 
     // iOS App Group 설정 (위젯과 앱 간 데이터 공유에 필수) ⭐
     if (Platform.isIOS) {
@@ -73,7 +78,9 @@ class _MyAppState extends State<MyApp> {
     try {
       await WidgetService.processPendingToggles();
       await WidgetService.saveLastAppOpen();
+      FeedbackService.recordUsage(DateTime.now());
       await NotificationService.init();
+      PlannerStore.resyncNotifications();
       // 무거운 작업은 병렬로 실행
       await Future.wait([
         WidgetService.updateWidget(),
@@ -100,6 +107,14 @@ class _MyAppState extends State<MyApp> {
             brightness: dark ? Brightness.dark : Brightness.light,
             fontFamily: null,
             scaffoldBackgroundColor: appColors.scaffoldBg,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: appColors.primary,
+              primary: appColors.primary,
+              surface: appColors.scaffoldBg,
+              onSurface: appColors.textPrimary,
+              error: appColors.danger,
+              brightness: appColors.brightness,
+            ),
             extensions: [appColors],
           ),
           localizationsDelegates: [
@@ -161,6 +176,7 @@ class MainAppScreenState extends State<MainAppScreen>
     _midnightTimer = Timer(duration, () {
       if (mounted) {
         setState(() {});
+        WidgetService.dataVersion.value++; // 날짜가 바뀐 화면을 다시 그린다
         WidgetService.updateWidget();
       }
       _scheduleMidnightRefresh(); // 다음 자정 재등록
@@ -186,6 +202,8 @@ class MainAppScreenState extends State<MainAppScreen>
     // 위젯에서 처리된 pending 토글을 Hive에 먼저 반영
     await WidgetService.processPendingToggles();
     // 앱이 포그라운드로 돌아올 때 접속 시간 저장 + 위젯 동기화
+    FeedbackService.recordUsage(DateTime.now());
+    WidgetService.dataVersion.value++;
     WidgetService.saveLastAppOpen();
     WidgetService.updateWidget();
     WidgetService.syncWidget();
@@ -231,14 +249,16 @@ class MainAppScreenState extends State<MainAppScreen>
       bottomNavigationBar: BottomNavigationBar(
         type: BottomNavigationBarType.fixed,
         backgroundColor: c.bottomNavBg,
-        selectedItemColor: c.textPrimary,
+        selectedItemColor: c.primary,
         unselectedItemColor: c.textSecondary,
+        selectedFontSize: AppFont.caption,
+        unselectedFontSize: AppFont.caption,
         currentIndex: _selectedIndex,
         items: [
-          BottomNavigationBarItem(icon: Icon(Icons.home), label: ""),
-          BottomNavigationBarItem(icon: Icon(Icons.calendar_month), label: ""),
-          BottomNavigationBarItem(icon: Icon(Icons.bar_chart), label: ""),
-          BottomNavigationBarItem(icon: Icon(Icons.person), label: ""),
+          BottomNavigationBarItem(icon: Icon(Icons.home), label: '홈'),
+          BottomNavigationBarItem(icon: Icon(Icons.calendar_month), label: '할 일'),
+          BottomNavigationBarItem(icon: Icon(Icons.bar_chart), label: '분석'),
+          BottomNavigationBarItem(icon: Icon(Icons.person), label: '프로필'),
         ],
         onTap: (index) {
           _pageController.animateToPage(

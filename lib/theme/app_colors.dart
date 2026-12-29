@@ -13,6 +13,10 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color inputBg;
   final Color chipBg;
   final Color analysisBg;
+  final Color success;
+  final Color warning;
+  final Color danger;
+  final Color streak;
   final Brightness brightness;
 
   const AppColors({
@@ -28,6 +32,10 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.inputBg,
     required this.chipBg,
     required this.analysisBg,
+    required this.success,
+    required this.warning,
+    required this.danger,
+    required this.streak,
     required this.brightness,
   });
 
@@ -37,13 +45,17 @@ class AppColors extends ThemeExtension<AppColors> {
     dialogBg: Color(0xFF1A2332),
     textPrimary: Colors.white,
     textSecondary: Colors.white70,
-    subtle: Color(0xFF7B8DA0),
+    subtle: Color(0xFF8FA0B2),
     borderColor: Color(0x12FFFFFF), // white.withOpacity(0.07)
     primary: Color(0xFF2D86FF),
     bottomNavBg: Color(0xFF0B1623),
     inputBg: Color(0xFF0B131C),
     chipBg: Color(0xFF0F2538),
     analysisBg: Color(0xFF0F1F2E),
+    success: Color(0xFF22C55E),
+    warning: Color(0xFFFBBF24),
+    danger: Color(0xFFFF6B6B),
+    streak: Color(0xFFF97316),
     brightness: Brightness.dark,
   );
 
@@ -52,14 +64,18 @@ class AppColors extends ThemeExtension<AppColors> {
     cardBg: Color(0xFFFFFFFF),
     dialogBg: Color(0xFFFFFFFF),
     textPrimary: Color(0xFF1A1A2E),
-    textSecondary: Color(0xFF6B7280),
-    subtle: Color(0xFF6B7280),
+    textSecondary: Color(0xFF5B6472),
+    subtle: Color(0xFF5B6472),
     borderColor: Color(0x14000000), // black.withOpacity(0.08)
-    primary: Color(0xFF2D86FF),
+    primary: Color(0xFF1A66DB),
     bottomNavBg: Color(0xFFFFFFFF),
     inputBg: Color(0xFFF5F5F5),
     chipBg: Color(0xFFE8F0FE),
     analysisBg: Color(0xFFF0F4F8),
+    success: Color(0xFF15803D),
+    warning: Color(0xFFB45309),
+    danger: Color(0xFFDC2626),
+    streak: Color(0xFFC2410C),
     brightness: Brightness.light,
   );
 
@@ -77,6 +93,10 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? inputBg,
     Color? chipBg,
     Color? analysisBg,
+    Color? success,
+    Color? warning,
+    Color? danger,
+    Color? streak,
     Brightness? brightness,
   }) {
     return AppColors(
@@ -92,6 +112,10 @@ class AppColors extends ThemeExtension<AppColors> {
       inputBg: inputBg ?? this.inputBg,
       chipBg: chipBg ?? this.chipBg,
       analysisBg: analysisBg ?? this.analysisBg,
+      success: success ?? this.success,
+      warning: warning ?? this.warning,
+      danger: danger ?? this.danger,
+      streak: streak ?? this.streak,
       brightness: brightness ?? this.brightness,
     );
   }
@@ -112,6 +136,10 @@ class AppColors extends ThemeExtension<AppColors> {
       inputBg: Color.lerp(inputBg, other.inputBg, t)!,
       chipBg: Color.lerp(chipBg, other.chipBg, t)!,
       analysisBg: Color.lerp(analysisBg, other.analysisBg, t)!,
+      success: Color.lerp(success, other.success, t)!,
+      warning: Color.lerp(warning, other.warning, t)!,
+      danger: Color.lerp(danger, other.danger, t)!,
+      streak: Color.lerp(streak, other.streak, t)!,
       brightness: t < 0.5 ? brightness : other.brightness,
     );
   }

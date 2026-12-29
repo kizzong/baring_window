@@ -1,3 +1,6 @@
+import 'package:baring_windows/theme/app_tokens.dart';
+import 'dart:io' show Platform;
+
 import 'package:baring_windows/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 
@@ -40,7 +43,7 @@ class OnboardingPage6 extends StatelessWidget {
                 '알림을 받아보세요',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 32,
+                  fontSize: AppFont.display,
                   fontWeight: FontWeight.w900,
                   color: c.textPrimary,
                   letterSpacing: -0.4,
@@ -50,10 +53,12 @@ class OnboardingPage6 extends StatelessWidget {
               const SizedBox(height: 14),
 
               Text(
-                '할 일 시간이 되면 알려드릴게요',
+                Platform.isIOS
+                    ? '할 일 시간이 되면 알려드릴게요.\n위치는 홈 화면 위젯의 날씨에만 써요.'
+                    : '할 일 시간이 되면 알려드릴게요',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 18,
+                  fontSize: AppFont.title,
                   height: 1.6,
                   color: c.subtle,
                   fontWeight: FontWeight.w600,

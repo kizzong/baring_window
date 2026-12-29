@@ -1,3 +1,4 @@
+import 'package:baring_windows/theme/app_tokens.dart';
 import 'package:baring_windows/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
@@ -16,7 +17,8 @@ class OnboardingPage5State extends State<OnboardingPage5> {
 
   Future<void> saveProfile() async {
     final box = Hive.box('baring');
-    await box.put('userName', _nameController.text.trim());
+    final name = _nameController.text.trim();
+    if (name.isNotEmpty) await box.put('userName', name);
     widget.onProfileSaved?.call();
   }
 
@@ -45,10 +47,10 @@ class OnboardingPage5State extends State<OnboardingPage5> {
                   const Spacer(flex: 2),
 
                   Text(
-                    '프로필을 설정하세요',
+                    '어떻게 불러 드릴까요?',
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 32,
+                      fontSize: AppFont.display,
                       fontWeight: FontWeight.w900,
                       color: c.textPrimary,
                       letterSpacing: -0.4,
@@ -64,7 +66,7 @@ class OnboardingPage5State extends State<OnboardingPage5> {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: c.textPrimary,
-                      fontSize: 20,
+                      fontSize: AppFont.title,
                       fontWeight: FontWeight.w800,
                     ),
                     onChanged: (_) => setState(() {}),
@@ -80,17 +82,17 @@ class OnboardingPage5State extends State<OnboardingPage5> {
                       filled: true,
                       fillColor: c.inputBg,
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
                         borderSide: BorderSide.none,
                       ),
                       enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
                         borderSide: BorderSide(
                           color: c.borderColor,
                         ),
                       ),
                       focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
                         borderSide: BorderSide(
                           color: c.primary,
                           width: 1.5,

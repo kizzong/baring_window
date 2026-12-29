@@ -1,3 +1,4 @@
+import 'package:baring_windows/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
 import 'package:intl/intl.dart';
@@ -18,9 +19,10 @@ class OnboardingPage4State extends State<OnboardingPage4> {
   DateTime _startDate = DateTime.now();
   DateTime _targetDate = DateTime.now().add(const Duration(days: 30));
   int _selectedPreset = 0;
+  String? _titleError;
 
   static const _presets = [
-    _PresetData('(기본)하늘', [Color(0xFF2D86FF), Color(0xFF1B5CFF)]),
+    _PresetData('하늘', [Color(0xFF2D86FF), Color(0xFF1B5CFF)]),
     _PresetData('Deep Sea', [Color(0xFF0E2A68), Color(0xFF245BFF)]),
     _PresetData('빨강', [Color(0xFFFF512F), Color(0xFFDD2476)]),
     _PresetData('핑크', [Color(0xFFFF7EB3), Color(0xFFFF758C)]),
@@ -33,11 +35,12 @@ class OnboardingPage4State extends State<OnboardingPage4> {
   ];
 
   Future<void> _pickDate({required bool isStart}) async {
+    final first = isStart ? DateTime(2020) : _startDate;
     final initial = isStart ? _startDate : _targetDate;
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
-      firstDate: DateTime(2020),
+      firstDate: first,
       lastDate: DateTime(2100),
       builder: (context, child) {
         final c = context.colors;
@@ -67,6 +70,10 @@ class OnboardingPage4State extends State<OnboardingPage4> {
   }
 
   Future<void> saveGoal() async {
+    if (_titleController.text.trim().isEmpty) {
+      setState(() => _titleError = '목표 이름을 입력해 주세요');
+      return;
+    }
     final box = Hive.box('baring');
 
     await box.put('eventCard', {
@@ -95,15 +102,6 @@ class OnboardingPage4State extends State<OnboardingPage4> {
     final h = MediaQuery.of(context).size.height;
     final gradientColors = _presets[_selectedPreset].colors;
 
-    final total = _targetDate.difference(_startDate).inDays;
-    final done = DateTime.now().difference(_startDate).inDays;
-    final progress = total <= 0 ? 0.0 : (done / total).clamp(0.0, 1.0);
-    final percent = (progress * 100).round();
-    final dDiff = _targetDate.difference(DateTime(
-      DateTime.now().year, DateTime.now().month, DateTime.now().day,
-    )).inDays;
-    final days = dDiff < 0 ? 0 : dDiff;
-
     return Scaffold(
       backgroundColor: c.scaffoldBg,
       body: GestureDetector(
@@ -124,7 +122,7 @@ class OnboardingPage4State extends State<OnboardingPage4> {
                       '첫 번째 목표를 만들어보세요',
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: 28,
+                        fontSize: AppFont.display,
                         fontWeight: FontWeight.w900,
                         color: c.textPrimary,
                         letterSpacing: -0.4,
@@ -141,10 +139,7 @@ class OnboardingPage4State extends State<OnboardingPage4> {
                         : _titleController.text,
                     startDate: _startDate,
                     targetDate: _targetDate,
-                    days: days,
                     gradient: gradientColors,
-                    progress: progress,
-                    percent: percent,
                   ),
 
                   const SizedBox(height: 28),
@@ -157,33 +152,35 @@ class OnboardingPage4State extends State<OnboardingPage4> {
                     maxLength: 20,
                     style: TextStyle(
                       color: c.textPrimary,
-                      fontSize: 16,
+                      fontSize: AppFont.body,
                       fontWeight: FontWeight.w700,
                     ),
-                    onChanged: (_) => setState(() {}),
+                    onChanged: (_) => setState(() => _titleError = null),
                     decoration: InputDecoration(
                       hintText: '예: 자격증 합격',
                       hintStyle: TextStyle(
                         color: c.subtle,
                         fontWeight: FontWeight.w600,
                       ),
+                      errorText: _titleError,
+                      errorStyle: TextStyle(color: c.danger),
                       counterStyle: TextStyle(
                         color: c.subtle,
                       ),
                       filled: true,
                       fillColor: c.inputBg,
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
                         borderSide: BorderSide.none,
                       ),
                       enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
                         borderSide: BorderSide(
                           color: c.borderColor,
                         ),
                       ),
                       focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(AppRadius.lg),
                         borderSide: BorderSide(
                           color: c.primary,
                           width: 1.5,
@@ -211,7 +208,7 @@ class OnboardingPage4State extends State<OnboardingPage4> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: _DateButton(
-                          label: '마감일',
+                          label: '목표일',
                           date: _fmtDate(_targetDate),
                           onTap: () => _pickDate(isStart: false),
                         ),
@@ -238,7 +235,7 @@ class OnboardingPage4State extends State<OnboardingPage4> {
                             width: 48,
                             height: 48,
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(AppRadius.lg),
                               gradient: LinearGradient(
                                 colors: _presets[i].colors,
                                 begin: Alignment.topLeft,
@@ -285,7 +282,7 @@ class _SectionLabel extends StatelessWidget {
       text,
       style: TextStyle(
         color: c.subtle,
-        fontSize: 14,
+        fontSize: AppFont.label,
         fontWeight: FontWeight.w700,
       ),
     );
@@ -311,7 +308,7 @@ class _DateButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         decoration: BoxDecoration(
           color: c.inputBg,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadius.lg),
           border: Border.all(color: c.borderColor),
         ),
         child: Column(
@@ -321,7 +318,7 @@ class _DateButton extends StatelessWidget {
               label,
               style: TextStyle(
                 color: c.subtle,
-                fontSize: 12,
+                fontSize: AppFont.caption,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -330,7 +327,7 @@ class _DateButton extends StatelessWidget {
               date,
               style: TextStyle(
                 color: c.textPrimary,
-                fontSize: 15,
+                fontSize: AppFont.body,
                 fontWeight: FontWeight.w700,
               ),
             ),

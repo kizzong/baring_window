@@ -121,9 +121,9 @@ struct Provider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> ()) {
         let sharedDefaults = UserDefaults(suiteName: "group.baringWidget")
 
-        let title = sharedDefaults?.string(forKey: "title_text") ?? "목표 설정"
-        let startDateStr = sharedDefaults?.string(forKey: "start_date") ?? "2024/01/01"
-        let targetDateStr = sharedDefaults?.string(forKey: "target_date") ?? "2024/12/31"
+        let title = sharedDefaults?.string(forKey: "title_text") ?? "목표를 추가해 주세요"
+        let startDateStr = sharedDefaults?.string(forKey: "start_date") ?? ""
+        let targetDateStr = sharedDefaults?.string(forKey: "target_date") ?? ""
         let selectedPreset = sharedDefaults?.integer(forKey: "selected_preset") ?? 0
 
         let df = DateFormatter()
@@ -134,7 +134,7 @@ struct Provider: TimelineProvider {
         let today = cal.startOfDay(for: Date())
 
         // D-Day 및 진행률 계산
-        var dday = "D-0"
+        var dday = "" // 목표가 없으면 비워 둔다
         var percent = "0%"
         var progress = 0.0
 
@@ -161,15 +161,12 @@ struct Provider: TimelineProvider {
         // 위젯 표정 계산
         var widgetFace = "cheering2_face"
         if let lastAppOpenStr = sharedDefaults?.string(forKey: "last_app_open") {
-            let isoFormatter = ISO8601DateFormatter()
-            isoFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            var lastOpenDate = isoFormatter.date(from: lastAppOpenStr)
-            if lastOpenDate == nil {
-                isoFormatter.formatOptions = [.withInternetDateTime]
-                lastOpenDate = isoFormatter.date(from: lastAppOpenStr)
-            }
-            if let lastOpen = lastOpenDate {
-                let daysSince = cal.dateComponents([.day], from: lastOpen, to: Date()).day ?? 0
+            // 앱은 시간대 없이 저장한다. (예: 2026-02-26T14:30:00.000)
+            let dayFormatter = DateFormatter()
+            dayFormatter.dateFormat = "yyyy-MM-dd"
+            dayFormatter.locale = Locale(identifier: "en_US_POSIX")
+            if let lastOpen = dayFormatter.date(from: String(lastAppOpenStr.prefix(10))) {
+                let daysSince = cal.dateComponents([.day], from: lastOpen, to: today).day ?? 0
                 widgetFace = daysSince >= 3 ? "disappointed_face" : "cheering2_face"
             }
         }
@@ -869,7 +866,7 @@ struct ToggleTodoIntent: AppIntent {
             pendingArray = existing
         }
 
-        var toggleEntry: [String: Any] = ["type": itemType]
+        var toggleEntry: [String: Any] = ["type": itemType, "date": todayKey]
         if let rid = routineId { toggleEntry["routineId"] = rid }
         if let tidx = todoIndex { toggleEntry["todoIndex"] = tidx }
         pendingArray.append(toggleEntry)
@@ -916,7 +913,7 @@ struct TodoWidgetEntryView: View {
                 Spacer()
                 HStack {
                     Spacer()
-                    Text("할 일을 모두\n완료했어요!")
+                    Text(entry.total == 0 ? "오늘은\n할 일이 없어요" : "할 일을 모두\n완료했어요!")
                         .font(.system(size: 13))
                         .foregroundColor(.white.opacity(0.5))
                         .multilineTextAlignment(.center)
@@ -1026,4 +1023,4 @@ struct TodoWidget_Previews: PreviewProvider {
             .previewDisplayName("빈 상태")
         }
     }
-}
+}

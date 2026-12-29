@@ -5,7 +5,6 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
-import android.net.Uri
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
@@ -13,8 +12,7 @@ import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.view.View
 import android.widget.RemoteViews
-import es.antonborri.home_widget.HomeWidgetBackgroundIntent
-import org.json.JSONArray
+import java.time.LocalDate
 
 class TodoWidgetProvider : es.antonborri.home_widget.HomeWidgetProvider() {
 
@@ -36,9 +34,8 @@ class TodoWidgetProvider : es.antonborri.home_widget.HomeWidgetProvider() {
     ) {
         appWidgetIds.forEach { widgetId ->
             val views = RemoteViews(context.packageName, R.layout.todo_widget_layout).apply {
-                val jsonStr = widgetData.getString("widget_items_json", "[]") ?: "[]"
-                val count = widgetData.getInt("widget_items_count", 0)
-                val total = widgetData.getInt("widget_items_total", 0)
+                val today = LocalDate.now()
+                val (items, total) = WidgetData.itemsFor(widgetData, today)
 
                 // 모든 아이템 숨기기
                 for (id in itemIds) {
@@ -47,72 +44,62 @@ class TodoWidgetProvider : es.antonborri.home_widget.HomeWidgetProvider() {
                 setViewVisibility(R.id.todo_more_text, View.GONE)
                 setViewVisibility(R.id.todo_empty_text, View.GONE)
 
-                if (count == 0) {
+                if (items.isEmpty()) {
                     setViewVisibility(R.id.todo_empty_text, View.VISIBLE)
+                    setTextViewText(
+                        R.id.todo_empty_text,
+                        if (total == 0) "오늘은\n할 일이 없어요" else "할 일을 모두\n완료했어요!"
+                    )
                     setTextViewText(R.id.todo_count_text, "")
                 } else {
-                    setTextViewText(R.id.todo_count_text, "${count}/${total}")
+                    setTextViewText(R.id.todo_count_text, "${items.size}/$total")
 
-                    try {
-                        val items = JSONArray(jsonStr)
-                        val maxSlots = itemIds.size // 7
-                        val hasMore = items.length() > maxSlots
-                        val showCount = if (hasMore) maxSlots - 1 else minOf(items.length(), maxSlots)
+                    val maxSlots = itemIds.size // 7
+                    val hasMore = items.size > maxSlots
+                    val showCount = if (hasMore) maxSlots - 1 else minOf(items.size, maxSlots)
 
-                        for (i in 0 until showCount) {
-                            val item = items.getJSONObject(i)
-                            val type = item.getString("type")
-                            val title = item.getString("title")
-                            val time = if (item.has("time")) item.getString("time") else null
-                            val icon = "☐ "
+                    for (i in 0 until showCount) {
+                        val item = items[i]
+                        val time = item.time
+                        val icon = "☐ "
 
-                            val builder = SpannableStringBuilder("$icon $title")
-                            if (type == "routine") {
-                                builder.setSpan(
-                                    ForegroundColorSpan(Color.parseColor("#34D399")),
-                                    0, icon.length,
-                                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-                                )
-                            }
-                            if (time != null && time.isNotEmpty() && type == "todo") {
-                                val padding = "      "
-                                builder.append("\n$padding$time")
-                                val timeStart = builder.length - time.length
-                                builder.setSpan(
-                                    AbsoluteSizeSpan(10, true),
-                                    timeStart, builder.length,
-                                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-                                )
-                                builder.setSpan(
-                                    ForegroundColorSpan(Color.parseColor("#66FFFFFF")),
-                                    timeStart, builder.length,
-                                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-                                )
-                            }
-                            setTextViewText(itemIds[i], builder)
-                            setViewVisibility(itemIds[i], View.VISIBLE)
-
-                            // 아이템별 클릭 → 백그라운드 콜백으로 완료 처리
-                            val toggleUri = if (type == "routine") {
-                                val routineId = item.optString("routineId", "")
-                                Uri.parse("baringWidget://toggle?type=routine&routineId=$routineId")
-                            } else {
-                                val todoIndex = item.optInt("todoIndex", -1)
-                                Uri.parse("baringWidget://toggle?type=todo&todoIndex=$todoIndex")
-                            }
-                            val toggleIntent = HomeWidgetBackgroundIntent.getBroadcast(
-                                context, toggleUri
+                        val builder = SpannableStringBuilder("$icon ${item.title}")
+                        if (item.type == "routine") {
+                            builder.setSpan(
+                                ForegroundColorSpan(Color.parseColor("#34D399")),
+                                0, icon.length,
+                                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
                             )
-                            setOnClickPendingIntent(itemIds[i], toggleIntent)
                         }
+                        if (time != null && time.isNotEmpty() && item.type == "todo") {
+                            val padding = "      "
+                            builder.append("\n$padding$time")
+                            val timeStart = builder.length - time.length
+                            builder.setSpan(
+                                AbsoluteSizeSpan(10, true),
+                                timeStart, builder.length,
+                                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                            )
+                            builder.setSpan(
+                                ForegroundColorSpan(Color.parseColor("#66FFFFFF")),
+                                timeStart, builder.length,
+                                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                            )
+                        }
+                        setTextViewText(itemIds[i], builder)
+                        setViewVisibility(itemIds[i], View.VISIBLE)
 
-                        if (hasMore) {
-                            val remaining = items.length() - showCount
-                            setTextViewText(R.id.todo_more_text, "... 외 ${remaining}개")
-                            setViewVisibility(R.id.todo_more_text, View.VISIBLE)
-                        }
-                    } catch (e: Exception) {
-                        // ignore
+                        // 아이템별 클릭 → TodoToggleReceiver가 완료 처리
+                        setOnClickPendingIntent(
+                            itemIds[i],
+                            TodoToggleReceiver.pendingIntent(context, item, today)
+                        )
+                    }
+
+                    if (hasMore) {
+                        val remaining = items.size - showCount
+                        setTextViewText(R.id.todo_more_text, "... 외 ${remaining}개")
+                        setViewVisibility(R.id.todo_more_text, View.VISIBLE)
                     }
                 }
 

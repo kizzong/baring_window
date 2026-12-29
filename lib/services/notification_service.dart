@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hive/hive.dart';
 import 'package:intl/intl.dart';
@@ -13,7 +14,7 @@ class NotificationService {
     tz.setLocalLocation(tz.getLocation('Asia/Seoul'));
 
     const androidSettings = AndroidInitializationSettings(
-      '@mipmap/ic_launcher',
+      'ic_notification',
     );
     const iosSettings = DarwinInitializationSettings(
       requestAlertPermission: false,
@@ -119,16 +120,31 @@ class NotificationService {
 
   // ── 매일 반복 알림 (할일 알림) ──
 
-  static const int _morningNotifId = 999901;
-  static const int _eveningNotifId = 999902;
+  // 알림 번호: 시작 번호 + 요일(1~7). 앞으로 7일치를 하루씩 예약한다.
+  static const int _morningBaseId = 2000000;
+  static const int _eveningBaseId = 2000010;
 
-  /// 당일 할일 알림 예약 (사용자 지정 시간)
-  static Future<void> scheduleDailyMorningNotification(int hour, int minute, {String? body}) async {
+  // 예전 버전이 매일 반복으로 예약하던 번호. 같은 내용이 날마다 되풀이됐다.
+  static const _oldDailyIds = {_morningBaseId: 999901, _eveningBaseId: 999902};
+
+  /// 앞으로 7일의 알림을 그날의 목록으로 예약한다.
+  /// 6일까지는 목록을 보여주고, 마지막 하나는 앱을 오래 열지 않은 사람에게
+  /// 매주 보내는 일반 안내라서 틀린 목록이 나오지 않는다.
+  static Future<void> _scheduleDaily({
+    required int baseId,
+    required String title,
+    required int hour,
+    required int minute,
+    required int dayOffset, // 알림이 울리는 날 기준으로 보여줄 날
+    required String emptyBody,
+    required String generalBody,
+  }) async {
+    await _plugin.cancel(_oldDailyIds[baseId]!);
+
     final now = tz.TZDateTime.now(tz.local);
-    var scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
-    if (scheduled.isBefore(now)) {
-      scheduled = scheduled.add(const Duration(days: 1));
-    }
+    final todayAt =
+        tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
+    final skip = todayAt.isAfter(now) ? 0 : 1;
 
     const androidDetails = AndroidNotificationDetails(
       'daily_todo_reminder',
@@ -148,67 +164,55 @@ class NotificationService {
       iOS: iosDetails,
     );
 
-    await _plugin.zonedSchedule(
-      _morningNotifId,
-      '오늘의 할 일',
-      body ?? '오늘 할 일을 확인해보세요!',
-      scheduled,
-      details,
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      matchDateTimeComponents: DateTimeComponents.time,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-    );
+    for (int i = 0; i < 7; i++) {
+      final at = tz.TZDateTime(
+        tz.local, now.year, now.month, now.day + skip + i, hour, minute,
+      );
+      final isLast = i == 6;
+      final items = _getItemsForDay(
+        DateTime(at.year, at.month, at.day + dayOffset),
+      );
+      await _plugin.zonedSchedule(
+        baseId + at.weekday,
+        title,
+        isLast
+            ? generalBody
+            : items.isEmpty
+            ? emptyBody
+            : items.join('\n'),
+        at,
+        details,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        matchDateTimeComponents:
+            isLast ? DateTimeComponents.dayOfWeekAndTime : null,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+      );
+    }
   }
 
-  /// 다음날 할일 알림 예약 (사용자 지정 시간)
-  static Future<void> scheduleDailyEveningNotification(int hour, int minute, {String? body}) async {
-    final now = tz.TZDateTime.now(tz.local);
-    var scheduled = tz.TZDateTime(tz.local, now.year, now.month, now.day, hour, minute);
-    if (scheduled.isBefore(now)) {
-      scheduled = scheduled.add(const Duration(days: 1));
+  static Future<void> _cancelDaily(int baseId) async {
+    await _plugin.cancel(_oldDailyIds[baseId]!);
+    for (int weekday = 1; weekday <= 7; weekday++) {
+      await _plugin.cancel(baseId + weekday);
     }
-
-    const androidDetails = AndroidNotificationDetails(
-      'daily_todo_reminder',
-      '할 일 일일 알림',
-      channelDescription: '아침/저녁 할 일 알림',
-      importance: Importance.high,
-      priority: Priority.high,
-      styleInformation: BigTextStyleInformation(''),
-    );
-    const iosDetails = DarwinNotificationDetails(
-      presentAlert: true,
-      presentBadge: true,
-      presentSound: true,
-    );
-    const details = NotificationDetails(
-      android: androidDetails,
-      iOS: iosDetails,
-    );
-
-    await _plugin.zonedSchedule(
-      _eveningNotifId,
-      '내일의 할 일',
-      body ?? '내일 할 일을 미리 확인해보세요!',
-      scheduled,
-      details,
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-      matchDateTimeComponents: DateTimeComponents.time,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-    );
   }
 
   /// 아침 알림 취소
-  static Future<void> cancelMorningNotification() async {
-    await _plugin.cancel(_morningNotifId);
-  }
+  static Future<void> cancelMorningNotification() =>
+      _daily(() => _cancelDaily(_morningBaseId));
 
   /// 저녁 알림 취소
-  static Future<void> cancelEveningNotification() async {
-    await _plugin.cancel(_eveningNotifId);
-  }
+  static Future<void> cancelEveningNotification() =>
+      _daily(() => _cancelDaily(_eveningBaseId));
+
+  static Future<void> _dailyQueue = Future.value();
+
+  /// 예약과 취소가 섞이지 않도록 순서대로 실행한다.
+  static Future<void> _daily(Future<void> Function() job) =>
+      _dailyQueue = _dailyQueue.then((_) => job()).catchError((Object e) {
+        debugPrint('아침/저녁 알림 갱신 오류: $e');
+      });
 
   // ── 할일/루틴 리스트 기반 알림 갱신 ──
 
@@ -259,35 +263,35 @@ class NotificationService {
     return items;
   }
 
-  /// 앱 시작/복귀 시 아침/저녁 알림 내용을 최신 데이터로 갱신
-  static Future<void> refreshDailyNotifications() async {
-    final box = Hive.box('baring');
+  /// 아침/저녁 알림 내용을 최신 데이터로 갱신.
+  /// 앱 시작/복귀 때와 할 일이나 루틴이 바뀔 때마다 부른다.
+  static Future<void> refreshDailyNotifications() => _daily(() async {
+        final box = Hive.box('baring');
 
-    final morningEnabled = box.get('morningTodoAlert', defaultValue: false);
-    final eveningEnabled = box.get('eveningTodoAlert', defaultValue: false);
+        if (box.get('morningTodoAlert', defaultValue: false)) {
+          await _scheduleDaily(
+            baseId: _morningBaseId,
+            title: '오늘의 할 일',
+            hour: box.get('morningTimeHour', defaultValue: 8),
+            minute: box.get('morningTimeMinute', defaultValue: 0),
+            dayOffset: 0,
+            emptyBody: '오늘은 등록된 할 일이 없습니다.',
+            generalBody: '오늘 할 일을 확인해보세요!',
+          );
+        }
 
-    if (morningEnabled) {
-      final hour = box.get('morningTimeHour', defaultValue: 8);
-      final minute = box.get('morningTimeMinute', defaultValue: 0);
-      final today = DateTime.now();
-      final items = _getItemsForDay(today);
-      final body = items.isEmpty
-          ? '오늘은 등록된 할 일이 없습니다.'
-          : items.join('\n');
-      await scheduleDailyMorningNotification(hour, minute, body: body);
-    }
-
-    if (eveningEnabled) {
-      final hour = box.get('eveningTimeHour', defaultValue: 21);
-      final minute = box.get('eveningTimeMinute', defaultValue: 0);
-      final tomorrow = DateTime.now().add(const Duration(days: 1));
-      final items = _getItemsForDay(tomorrow);
-      final body = items.isEmpty
-          ? '내일은 등록된 할 일이 없습니다.'
-          : items.join('\n');
-      await scheduleDailyEveningNotification(hour, minute, body: body);
-    }
-  }
+        if (box.get('eveningTodoAlert', defaultValue: false)) {
+          await _scheduleDaily(
+            baseId: _eveningBaseId,
+            title: '내일의 할 일',
+            hour: box.get('eveningTimeHour', defaultValue: 21),
+            minute: box.get('eveningTimeMinute', defaultValue: 0),
+            dayOffset: 1,
+            emptyBody: '내일은 등록된 할 일이 없습니다.',
+            generalBody: '내일 할 일을 미리 확인해보세요!',
+          );
+        }
+      });
 
   // ── 루틴 반복 알림 ──
 
@@ -310,20 +314,16 @@ class NotificationService {
     final minute = int.parse(parts[1]);
 
     final now = tz.TZDateTime.now(tz.local);
-    var scheduled = tz.TZDateTime(
-      tz.local, now.year, now.month, now.day, hour, minute,
-    ).subtract(Duration(minutes: notifyBefore));
-
-    // 과거 시간이면 다음 날로
-    if (scheduled.isBefore(now)) {
-      scheduled = scheduled.add(const Duration(days: 1));
-    }
-
-    // 특정 요일 루틴인 경우 해당 요일로 맞춤
-    if (type == 'weekly' && weekday != null) {
-      while (scheduled.weekday != weekday) {
-        scheduled = scheduled.add(const Duration(days: 1));
-      }
+    // 요일은 루틴 시각으로 맞춘 뒤에 뺀다. (월요일 00:10의 30분 전은 일요일 23:40)
+    late tz.TZDateTime scheduled;
+    for (int i = 0; i <= 8; i++) {
+      final at = tz.TZDateTime(
+        tz.local, now.year, now.month, now.day + i, hour, minute,
+      );
+      scheduled = at.subtract(Duration(minutes: notifyBefore));
+      final rightDay =
+          type != 'weekly' || weekday == null || at.weekday == weekday;
+      if (rightDay && !scheduled.isBefore(now)) break;
     }
 
     final notifyLabel = notifyBefore >= 60
@@ -368,6 +368,14 @@ class NotificationService {
   /// 루틴 알림 취소
   static Future<void> cancelRoutineNotification(int id) async {
     await _plugin.cancel(id);
+  }
+
+  /// [keep]에 없는 할 일/루틴 알림을 취소 (삭제된 항목의 남은 알림 정리용)
+  static Future<void> cancelStaleReminders(Set<int> keep) async {
+    for (final request in await _plugin.pendingNotificationRequests()) {
+      if (request.title != '루틴 알림' && request.title != '할 일 알림') continue;
+      if (!keep.contains(request.id)) await _plugin.cancel(request.id);
+    }
   }
 
   // ── D-Day 마일스톤 알림 ──

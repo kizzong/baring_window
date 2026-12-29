@@ -1,3 +1,4 @@
+import 'package:baring_windows/theme/app_tokens.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:hive/hive.dart';
@@ -62,7 +63,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
           decoration: BoxDecoration(
             color: c.scaffoldBg,
             borderRadius:
-                const BorderRadius.vertical(top: Radius.circular(24)),
+                const BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -73,7 +74,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                 height: 4,
                 decoration: BoxDecoration(
                   color: c.textPrimary.withOpacity(0.2),
-                  borderRadius: BorderRadius.circular(2),
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
               ),
               Padding(
@@ -86,8 +87,8 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       child: Text(
                         '취소',
                         style: TextStyle(
-                          color: c.textPrimary.withOpacity(0.5),
-                          fontSize: 16,
+                          color: c.textSecondary,
+                          fontSize: AppFont.body,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -96,7 +97,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       '알림 시간 설정',
                       style: TextStyle(
                         color: c.textPrimary,
-                        fontSize: 17,
+                        fontSize: AppFont.body,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -106,7 +107,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                         '완료',
                         style: TextStyle(
                           color: c.primary,
-                          fontSize: 16,
+                          fontSize: AppFont.body,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -122,7 +123,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     textTheme: CupertinoTextThemeData(
                       dateTimePickerTextStyle: TextStyle(
                         color: c.textPrimary,
-                        fontSize: 22,
+                        fontSize: AppFont.title,
                       ),
                     ),
                   ),
@@ -166,10 +167,10 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(
-          '할일 알림',
+          '할 일 알림',
           style: TextStyle(
             color: c.textPrimary,
-            fontSize: 18,
+            fontSize: AppFont.title,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -183,9 +184,9 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
               _CardBox(
                 child: Column(
                   children: [
-                    // 아침 할일 알림
+                    // 아침 할 일 알림
                     _SwitchRow(
-                      title: '아침 할일 알림',
+                      title: '아침 할 일 알림',
                       desc:
                           '매일 ${_formatTime(morningTime)}에 오늘의 할 일을 알려줘요.',
                       value: morningTodoAlert,
@@ -232,9 +233,9 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                       ),
                     ],
                     const SizedBox(height: 6),
-                    // 저녁 할일 알림
+                    // 저녁 할 일 알림
                     _SwitchRow(
-                      title: '저녁 할일 알림',
+                      title: '저녁 할 일 알림',
                       desc:
                           '매일 ${_formatTime(eveningTime)}에 내일의 할 일을 알려줘요.',
                       value: eveningTodoAlert,
@@ -302,7 +303,7 @@ class _CardBox extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: c.cardBg,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: c.borderColor),
       ),
       child: child,
@@ -329,7 +330,7 @@ class _SwitchRow extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: c.textPrimary.withOpacity(0.03),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: c.textPrimary.withOpacity(0.05)),
       ),
       padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
@@ -343,7 +344,7 @@ class _SwitchRow extends StatelessWidget {
                   title,
                   style: TextStyle(
                     color: c.textPrimary,
-                    fontSize: 16,
+                    fontSize: AppFont.body,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -352,7 +353,7 @@ class _SwitchRow extends StatelessWidget {
                   desc,
                   style: TextStyle(
                     color: c.subtle,
-                    fontSize: 13,
+                    fontSize: AppFont.label,
                     fontWeight: FontWeight.w600,
                     height: 1.25,
                   ),
@@ -393,7 +394,7 @@ class _TimeChip extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
           color: primary.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppRadius.md),
           border: Border.all(color: primary.withValues(alpha: 0.25)),
         ),
         child: Row(
@@ -405,7 +406,7 @@ class _TimeChip extends StatelessWidget {
               time,
               style: TextStyle(
                 color: primary,
-                fontSize: 15,
+                fontSize: AppFont.body,
                 fontWeight: FontWeight.w800,
               ),
             ),

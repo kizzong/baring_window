@@ -91,6 +91,15 @@ class WidgetService {
         await HomeWidget.saveWidgetData<String>('start_date', formatDate(startDate));
         await HomeWidget.saveWidgetData<String>('target_date', formatDate(targetDate));
         await HomeWidget.saveWidgetData<int>('selected_preset', selectedPreset);
+      } else {
+        // 목표를 모두 지우면 위젯에 남은 이전 목표도 지운다
+        await HomeWidget.saveWidgetData<String>('title_text', '목표를 추가해 주세요');
+        await HomeWidget.saveWidgetData<String>('dday_text', '');
+        await HomeWidget.saveWidgetData<String>('percent_text', '0%');
+        await HomeWidget.saveWidgetData<int>('progress', 0);
+        await HomeWidget.saveWidgetData<String>('start_date', '');
+        await HomeWidget.saveWidgetData<String>('target_date', '');
+        await HomeWidget.saveWidgetData<int>('selected_preset', 0);
       }
 
       // 모든 목표 저장 (큰 위젯 - 전체 목표 표시용)
@@ -430,10 +439,11 @@ class WidgetService {
       if (pendingList.isEmpty) return;
 
       final baringBox = Hive.box('baring');
-      final todayKey = DateFormat('yyyy-MM-dd').format(DateTime.now());
-
       for (final pending in pendingList) {
         final type = pending['type'];
+        // 어젯밤 위젯에서 누르고 오늘 앱을 열어도 누른 날짜에 완료로 남긴다.
+        final dayKey = pending['date']?.toString() ??
+            DateFormat('yyyy-MM-dd').format(DateTime.now());
         if (type == 'routine') {
           final routineId = pending['routineId']?.toString();
           if (routineId == null) continue;
@@ -447,7 +457,7 @@ class WidgetService {
               if ((allRoutines[i]['id'] ?? '').toString() == routineId) {
                 final completions = Map<String, dynamic>.from(
                     allRoutines[i]['completions'] ?? {});
-                completions[todayKey] = true;
+                completions[dayKey] = true;
                 allRoutines[i]['completions'] = completions;
                 break;
               }
@@ -465,14 +475,14 @@ class WidgetService {
             final Map data = todoRaw is String
                 ? jsonDecode(todoRaw)
                 : Map.from(todoRaw);
-            final todayTodos = data[todayKey];
-            if (todayTodos != null) {
-              final todoList = (todayTodos as List)
+            final dayTodos = data[dayKey];
+            if (dayTodos != null) {
+              final todoList = (dayTodos as List)
                   .map((e) => Map<String, dynamic>.from(e))
                   .toList();
               if (todoIndex < todoList.length) {
                 todoList[todoIndex]['done'] = true;
-                data[todayKey] = todoList;
+                data[dayKey] = todoList;
                 await baringBox.put('todos', Map<String, dynamic>.from(
                   data.map((k, v) => MapEntry(k.toString(), v)),
                 ));
